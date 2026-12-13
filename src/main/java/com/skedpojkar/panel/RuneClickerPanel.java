@@ -30,7 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.GameState;
 import net.runelite.api.Client;
-import net.runelite.api.ItemID;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.game.ItemManager;
@@ -53,12 +53,14 @@ public class RuneClickerPanel extends JPanel
 {
 	private static final String STATE_KEY = "runeClicker";
 	private static final String LEGACY_COOKIE_KEY = "cookieCount";
+	/** Where an unreadable save is copied before a fresh one replaces it. */
+	private static final String CORRUPT_BACKUP_KEY = "runeClickerCorruptBackup";
 
 	private static final int[] RUNE_ITEM_IDS = {
-		ItemID.AIR_RUNE, ItemID.MIND_RUNE, ItemID.WATER_RUNE, ItemID.EARTH_RUNE,
-		ItemID.FIRE_RUNE, ItemID.BODY_RUNE, ItemID.COSMIC_RUNE, ItemID.CHAOS_RUNE,
-		ItemID.ASTRAL_RUNE, ItemID.NATURE_RUNE, ItemID.LAW_RUNE, ItemID.DEATH_RUNE,
-		ItemID.BLOOD_RUNE, ItemID.SOUL_RUNE, ItemID.WRATH_RUNE,
+		ItemID.AIRRUNE, ItemID.MINDRUNE, ItemID.WATERRUNE, ItemID.EARTHRUNE,
+		ItemID.FIRERUNE, ItemID.BODYRUNE, ItemID.COSMICRUNE, ItemID.CHAOSRUNE,
+		ItemID.ASTRALRUNE, ItemID.NATURERUNE, ItemID.LAWRUNE, ItemID.DEATHRUNE,
+		ItemID.BLOODRUNE, ItemID.SOULRUNE, ItemID.WRATHRUNE,
 	};
 
 	private static final int AUTOSAVE_EVERY_TICKS = 10;
@@ -67,18 +69,18 @@ public class RuneClickerPanel extends JPanel
 	// Shop row icons (item sprites). Some are stand-ins: the Wicked hood and
 	// Wizard Finix are RS3 flavor with no OSRS item, so mystic hat / air staff.
 	private static final int[] UPGRADE_ICON_IDS = {
-		ItemID.AIR_TALISMAN, ItemID.RUNE_ESSENCE, ItemID.PURE_ESSENCE,
-		ItemID.ABYSSAL_WHIP, ItemID.LAW_RUNE, ItemID.MYSTIC_HAT,
-		ItemID.ABYSSAL_BRACELET5, ItemID.BLOOD_ESSENCE, ItemID.HAT_OF_THE_EYE,
-		ItemID.RUNECRAFT_CAPE,
+		ItemID.AIR_TALISMAN, ItemID.BLANKRUNE, ItemID.BLANKRUNE_HIGH,
+		ItemID.ABYSSAL_WHIP, ItemID.LAWRUNE, ItemID.MYSTIC_HAT,
+		ItemID.JEWL_RUNERUNNING_BRACELET_5, ItemID.BLOOD_ESSENCE_INACTIVE, ItemID.HAT_OF_THE_EYE,
+		ItemID.SKILLCAPE_RUNECRAFTING,
 	};
 	private static final int[] POUCH_ICON_IDS = {
-		ItemID.SMALL_POUCH, ItemID.MEDIUM_POUCH, ItemID.LARGE_POUCH,
-		ItemID.GIANT_POUCH, ItemID.COLOSSAL_POUCH,
+		ItemID.RCU_POUCH_SMALL, ItemID.RCU_POUCH_MEDIUM, ItemID.RCU_POUCH_LARGE,
+		ItemID.RCU_POUCH_GIANT, ItemID.RCU_POUCH_COLOSSAL,
 	};
 	private static final int[] PERK_ICON_IDS = {
-		ItemID.STAFF_OF_AIR, ItemID.GIANT_POUCH, ItemID.ASTRAL_RUNE,
-		ItemID.GOLDEN_NUGGET, ItemID.SOUL_RUNE,
+		ItemID.STAFF_OF_AIR, ItemID.RCU_POUCH_GIANT, ItemID.ASTRALRUNE,
+		ItemID.MOTHERLODE_NUGGET, ItemID.SOULRUNE,
 	};
 	private static final int SHOP_ICON_SIZE = 22;
 
@@ -115,8 +117,9 @@ public class RuneClickerPanel extends JPanel
 	private int ticksSinceSave;
 
 	// UI
-	private final RuneButton runeButton = new RuneButton();
-	private final ConfettiPane confettiPane = new ConfettiPane();
+	private final RuneButton runeButton;
+	private final CritFirePane critFirePane;
+	private final Timer tickTimer;
 	private final JButton goldenButton = new JButton("Golden rune!");
 	private final JLabel pointsLabel = new JLabel("", SwingConstants.CENTER);
 	private final JLabel rateLabel = new JLabel("", SwingConstants.CENTER);
@@ -149,9 +152,6 @@ public class RuneClickerPanel extends JPanel
 	private final JLabel[] perkLabels = new JLabel[PERK_NAMES.length];
 	private final JPanel[] perkRows = new JPanel[PERK_NAMES.length];
 	private final JLabel statsLabel = new JLabel();
-	private final JLabel achievementsHeader = new JLabel();
-	private final JLabel[] achievementLabels = new JLabel[Achievement.values().length];
-	private boolean achievementsExpanded;
 
 	public RuneClickerPanel(SkedpojkarConfig config, ConfigManager configManager, Client client,
 		ClientThread clientThread, ItemManager itemManager, AchievementManager achievements)
@@ -162,6 +162,8 @@ public class RuneClickerPanel extends JPanel
 		this.clientThread = clientThread;
 		this.itemManager = itemManager;
 		this.achievements = achievements;
+		runeButton = new RuneButton(RUNE_SIZE, this::onRuneClicked);
+		critFirePane = new CritFirePane(itemManager, random);
 
 		setLayout(new BorderLayout(0, 8));
 		setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
@@ -176,7 +178,7 @@ public class RuneClickerPanel extends JPanel
 		goldenButton.setFocusPainted(false);
 		goldenButton.setVisible(false);
 		goldenButton.addActionListener(e -> onGoldenClicked());
-		AsyncBufferedImage goldenImg = itemManager.getImage(ItemID.GOLDEN_NUGGET);
+		AsyncBufferedImage goldenImg = itemManager.getImage(ItemID.MOTHERLODE_NUGGET);
 		goldenButton.setIcon(new ImageIcon(goldenImg));
 		goldenImg.onLoaded(() ->
 		{
@@ -187,12 +189,12 @@ public class RuneClickerPanel extends JPanel
 		JPanel top = new JPanel();
 		top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
 		top.setOpaque(false);
-		confettiPane.add(runeButton);
-		for (Component c : new Component[]{confettiPane, feedbackLabel, pointsLabel, rateLabel, prestigeButton, goldenButton})
+		critFirePane.add(runeButton);
+		for (Component c : new Component[]{critFirePane, feedbackLabel, pointsLabel, rateLabel, prestigeButton, goldenButton})
 		{
 			((javax.swing.JComponent) c).setAlignmentX(Component.CENTER_ALIGNMENT);
 		}
-		top.add(confettiPane);
+		top.add(critFirePane);
 		top.add(feedbackLabel);
 		top.add(pointsLabel);
 		top.add(rateLabel);
@@ -283,33 +285,6 @@ public class RuneClickerPanel extends JPanel
 		statsLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 		shop.add(statsLabel);
 
-		// Achievements list (plugin-wide, viewed here). Collapsed by default;
-		// the header is clickable to expand/collapse.
-		achievementsHeader.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-		achievementsHeader.setBorder(BorderFactory.createEmptyBorder(10, 0, 2, 0));
-		achievementsHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
-		achievementsHeader.setCursor(new java.awt.Cursor(java.awt.Cursor.HAND_CURSOR));
-		setItemIcon(achievementsHeader, ItemID.FIRE_CAPE);
-		achievementsHeader.addMouseListener(new java.awt.event.MouseAdapter()
-		{
-			@Override
-			public void mouseClicked(java.awt.event.MouseEvent e)
-			{
-				achievementsExpanded = !achievementsExpanded;
-				refreshAchievements();
-			}
-		});
-		shop.add(achievementsHeader);
-		Achievement[] all = Achievement.values();
-		for (int i = 0; i < all.length; i++)
-		{
-			achievementLabels[i] = new JLabel();
-			achievementLabels[i].setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
-			achievementLabels[i].setAlignmentX(Component.LEFT_ALIGNMENT);
-			achievementLabels[i].setBorder(BorderFactory.createEmptyBorder(1, 0, 1, 0));
-			shop.add(achievementLabels[i]);
-		}
-
 		// Destructive reset at the very bottom, out of the way
 		JButton resetButton = new JButton("Reset progress");
 		resetButton.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -335,8 +310,21 @@ public class RuneClickerPanel extends JPanel
 
 		// 1 s game tick: idle income, timers, UI refresh, throttled saves.
 		// Swing timers only fire while the client runs = no offline progress.
-		Timer timer = new Timer(1000, e -> tick());
-		timer.start();
+		tickTimer = new Timer(1000, e -> tick());
+		tickTimer.start();
+	}
+
+	/**
+	 * Saves and stops the 1 s tick. Called when the plugin shuts down: without
+	 * it the timer kept running after the plugin was turned off, and turning it
+	 * back on left two panels saving over each other.
+	 */
+	public void shutDown()
+	{
+		tickTimer.stop();
+		runeButton.stop();
+		critFirePane.stop();
+		saveState();
 	}
 
 	/** Makes a section header clickable: a click runs {@code toggle} and redraws. */
@@ -443,7 +431,7 @@ public class RuneClickerPanel extends JPanel
 		RuneClickerGame.Click click = game.click(System.currentTimeMillis());
 		if (click.crit)
 		{
-			confettiPane.burst();
+			critFirePane.burst();
 		}
 		showFeedback(click.crit ? "CRIT! +" + format(click.gained) : "+" + format(click.gained),
 			click.crit ? ColorScheme.BRAND_ORANGE : null);
@@ -738,7 +726,11 @@ public class RuneClickerPanel extends JPanel
 
 		if (!game.load(stored))
 		{
-			log.warn("Corrupt rune clicker state, starting fresh: {}", stored);
+			// The next autosave overwrites the unreadable save, so keep a copy
+			// under its own key first: it can then be inspected and repaired
+			configManager.setRSProfileConfiguration(SkedpojkarConfig.GROUP, CORRUPT_BACKUP_KEY, stored);
+			log.warn("Corrupt rune clicker state, starting fresh; the old save was copied to config key '{}': {}",
+				CORRUPT_BACKUP_KEY, stored);
 		}
 		stateOwnerKey = loadedProfileKey;
 	}
@@ -1061,7 +1053,6 @@ public class RuneClickerPanel extends JPanel
 			+ "<br><br>Tip: Shift-click a Buy button to buy up to " + BULK_BUY_COUNT
 			+ ", Ctrl-click to buy as many as you can afford."));
 
-		refreshAchievements();
 
 		// Two lines: action on top, full cost below — no hover needed to read it
 		String prestigeLine = game.isAscensionNext()
@@ -1072,288 +1063,12 @@ public class RuneClickerPanel extends JPanel
 		prestigeButton.setEnabled(game.canPrestige());
 	}
 
-	private void refreshAchievements()
-	{
-		java.util.Set<String> unlocked = achievements.getUnlocked();
-		Achievement[] all = Achievement.values();
-		achievementsHeader.setText((achievementsExpanded ? "▼ " : "▶ ")
-			+ "Achievements (" + unlocked.size() + "/" + all.length + ")");
-		achievementsHeader.setToolTipText(achievementsExpanded
-			? "Click to collapse" : "Click to expand");
-
-		for (int i = 0; i < all.length; i++)
-		{
-			achievementLabels[i].setVisible(achievementsExpanded);
-			if (!achievementsExpanded)
-			{
-				continue;
-			}
-			Achievement a = all[i];
-			boolean got = unlocked.contains(a.name());
-			if (got)
-			{
-				achievementLabels[i].setText(html("&#10003; " + a.getDisplayName()));
-				achievementLabels[i].setForeground(ColorScheme.BRAND_ORANGE);
-				achievementLabels[i].setToolTipText(a.getDescription() + " — done!");
-			}
-			else if (a.isSecret())
-			{
-				achievementLabels[i].setText(html("? ???"));
-				achievementLabels[i].setForeground(java.awt.Color.GRAY);
-				achievementLabels[i].setToolTipText("A secret achievement. Figure it out.");
-			}
-			else
-			{
-				achievementLabels[i].setText(html("&#9675; " + a.getDisplayName()));
-				achievementLabels[i].setForeground(java.awt.Color.GRAY);
-				achievementLabels[i].setToolTipText("How: " + a.getDescription());
-			}
-		}
-	}
-
 	private void setRuneIcon()
 	{
 		AsyncBufferedImage img = itemManager.getImage(RUNE_ITEM_IDS[game.getTier()]);
 		Runnable apply = () -> runeButton.setSprite(img);
 		apply.run();
 		img.onLoaded(apply);
-	}
-
-	/**
-	 * The clickable rune: a custom-painted sprite with a smoothly animated
-	 * scale. Hover eases up to 110%, pressing dips to 90% (brightened),
-	 * releasing springs back — always expanding/shrinking around the center.
-	 */
-	private class RuneButton extends javax.swing.JComponent
-	{
-		private java.awt.image.BufferedImage sprite;
-		private java.awt.image.BufferedImage brightSprite;
-		private String label = "";
-		private boolean clickable;
-		private boolean hovered;
-		private boolean pressed;
-		private double scale = 1.0;
-		private double targetScale = 1.0;
-		private final Timer anim = new Timer(16, e -> stepAnim());
-
-		RuneButton()
-		{
-			setPreferredSize(new Dimension(120, 116));
-			setMaximumSize(new Dimension(120, 116));
-			setCursor(new java.awt.Cursor(java.awt.Cursor.HAND_CURSOR));
-			addMouseListener(new java.awt.event.MouseAdapter()
-			{
-				@Override
-				public void mouseEntered(java.awt.event.MouseEvent e)
-				{
-					hovered = true;
-					setTarget(1.1);
-				}
-
-				@Override
-				public void mouseExited(java.awt.event.MouseEvent e)
-				{
-					hovered = false;
-					pressed = false;
-					setTarget(1.0);
-				}
-
-				@Override
-				public void mousePressed(java.awt.event.MouseEvent e)
-				{
-					if (!clickable)
-					{
-						return;
-					}
-					pressed = true;
-					setTarget(0.9);
-				}
-
-				@Override
-				public void mouseReleased(java.awt.event.MouseEvent e)
-				{
-					boolean wasPressed = pressed;
-					pressed = false;
-					setTarget(hovered ? 1.1 : 1.0);
-					if (wasPressed && clickable && contains(e.getPoint()))
-					{
-						onRuneClicked();
-					}
-				}
-			});
-		}
-
-		void setSprite(java.awt.image.BufferedImage src)
-		{
-			// Copy into a plain ARGB buffer (drawn scaled at paint time) and
-			// derive the brightened pressed-state version once
-			java.awt.image.BufferedImage buf = new java.awt.image.BufferedImage(
-				src.getWidth(), src.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
-			java.awt.Graphics2D g = buf.createGraphics();
-			g.drawImage(src, 0, 0, null);
-			g.dispose();
-			sprite = buf;
-			brightSprite = new java.awt.image.RescaleOp(
-				new float[]{1.25f, 1.25f, 1.25f, 1f}, new float[4], null).filter(buf, null);
-			repaint();
-		}
-
-		void setState(String newLabel, boolean nowClickable)
-		{
-			label = newLabel;
-			clickable = nowClickable;
-			repaint();
-		}
-
-		private void setTarget(double target)
-		{
-			targetScale = target;
-			if (!anim.isRunning())
-			{
-				anim.start();
-			}
-		}
-
-		private void stepAnim()
-		{
-			scale += (targetScale - scale) * 0.3; // ease toward target
-			if (Math.abs(scale - targetScale) < 0.004)
-			{
-				scale = targetScale;
-				anim.stop();
-			}
-			repaint();
-		}
-
-		@Override
-		protected void paintComponent(java.awt.Graphics g)
-		{
-			super.paintComponent(g);
-			java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
-			g2.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
-				java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-
-			int spriteArea = getHeight() - 20; // bottom strip reserved for the label
-			java.awt.image.BufferedImage img = pressed && brightSprite != null ? brightSprite : sprite;
-			if (img != null && clickable)
-			{
-				int size = (int) (RUNE_SIZE * scale);
-				g2.drawImage(img, (getWidth() - size) / 2, (spriteArea - size) / 2, size, size, null);
-			}
-
-			g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
-			g2.setColor(getForeground());
-			java.awt.FontMetrics fm = g2.getFontMetrics();
-			g2.drawString(label, (getWidth() - fm.stringWidth(label)) / 2, getHeight() - 5);
-			g2.dispose();
-		}
-	}
-
-	/**
-	 * Hosts the rune button and paints crit fire over it: flame-colored embers
-	 * (plus the occasional tiny fire-rune sprite) rise from the rune, drift,
-	 * and fade out over ~a second.
-	 */
-	private class ConfettiPane extends JPanel
-	{
-		// x, y, xVelocity, yVelocity, colorIndex, life (1.0 -> 0), isIcon (0/1)
-		private final java.util.List<double[]> particles = new java.util.ArrayList<>();
-		private final java.awt.Color[] colors = {
-			new java.awt.Color(255, 69, 0), new java.awt.Color(255, 140, 0),
-			new java.awt.Color(255, 200, 60), new java.awt.Color(255, 90, 40),
-			new java.awt.Color(220, 50, 30),
-		};
-		private final Timer animator = new Timer(30, e -> step());
-		private java.awt.Image fireIcon;
-		private boolean fireIconRequested;
-
-		ConfettiPane()
-		{
-			super(new java.awt.GridBagLayout());
-			setOpaque(false);
-			Dimension size = new Dimension(180, 140);
-			setPreferredSize(size);
-			setMaximumSize(size);
-			// NOTE: no itemManager use here — this constructor runs as a field
-			// initializer, before the outer panel's constructor assigns it
-		}
-
-		void burst()
-		{
-			// Lazy-load the fire-rune sprite on first use (itemManager is set by now)
-			if (!fireIconRequested)
-			{
-				fireIconRequested = true;
-				AsyncBufferedImage img = itemManager.getImage(ItemID.FIRE_RUNE);
-				Runnable apply = () ->
-					fireIcon = img.getScaledInstance(14, 14, java.awt.Image.SCALE_SMOOTH);
-				apply.run();
-				img.onLoaded(apply);
-			}
-			double cx = getWidth() / 2.0;
-			double cy = getHeight() / 2.0;
-			for (int i = 0; i < 24; i++)
-			{
-				boolean icon = random.nextInt(5) == 0; // ~20% are fire-rune sprites
-				particles.add(new double[]{
-					cx + (random.nextDouble() - 0.5) * 60, // spread across the rune
-					cy + 10 + random.nextDouble() * 15,    // start near its base
-					(random.nextDouble() - 0.5) * 1.6,     // slight sideways drift
-					-(1.5 + random.nextDouble() * 2.5),    // rising
-					random.nextInt(colors.length),
-					0.8 + random.nextDouble() * 0.4,
-					icon ? 1 : 0,
-				});
-			}
-			if (!animator.isRunning())
-			{
-				animator.start();
-			}
-		}
-
-		private void step()
-		{
-			for (java.util.Iterator<double[]> it = particles.iterator(); it.hasNext(); )
-			{
-				double[] p = it.next();
-				p[0] += p[2] + Math.sin(p[1] * 0.15) * 0.6; // flicker/wobble as it rises
-				p[1] += p[3];
-				p[3] -= 0.05; // buoyancy: embers accelerate upward slightly
-				p[5] -= 0.04;
-				if (p[5] <= 0)
-				{
-					it.remove();
-				}
-			}
-			if (particles.isEmpty())
-			{
-				animator.stop();
-			}
-			repaint();
-		}
-
-		@Override
-		public void paint(java.awt.Graphics g)
-		{
-			super.paint(g); // children (the rune button) first, fire on top
-			java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
-			for (double[] p : particles)
-			{
-				g2.setComposite(java.awt.AlphaComposite.getInstance(
-					java.awt.AlphaComposite.SRC_OVER, (float) Math.max(0, Math.min(1, p[5]))));
-				if (p[6] == 1 && fireIcon != null)
-				{
-					g2.drawImage(fireIcon, (int) p[0], (int) p[1], null);
-				}
-				else
-				{
-					g2.setColor(colors[(int) p[4]]);
-					int size = 2 + (int) (p[5] * 4);
-					g2.fillOval((int) p[0], (int) p[1], size, size);
-				}
-			}
-			g2.dispose();
-		}
 	}
 
 	/**

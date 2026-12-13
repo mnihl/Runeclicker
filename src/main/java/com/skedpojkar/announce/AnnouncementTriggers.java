@@ -16,7 +16,7 @@ import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Hitsplat;
-import net.runelite.api.InventoryID;
+import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.ObjectComposition;
@@ -54,12 +54,6 @@ public class AnnouncementTriggers
 	private static final long PVP_KILL_SOUND_DELAY_MS = 2_000L;
 	private static final int PVP_ZERO_HIT_CHANCE_PERCENT = 30;
 
-	// The Al Kharid toll gate sits on the x=3268 fence line, gate tiles at y 3227-3228.
-	// TODO verify in-game; adjust if the sound fires at the wrong spot or not at all.
-	private static final int GATE_X = 3268;
-	private static final int GATE_MIN_Y = 3226;
-	private static final int GATE_MAX_Y = 3229;
-
 	// Wordings confirmed in-game 2026-07-11
 	private static final String SEPULCHRE_FLOOR_5_MESSAGE = "You have completed Floor 5 of the Hallowed Sepulchre";
 	private static final String GAUNTLET_MESSAGE = "Corrupted challenge duration";
@@ -72,17 +66,6 @@ public class AnnouncementTriggers
 		"gf",
 		"10k",
 	};
-
-	// Player-owned-house amenity check. Object names verified in-game 2026-07-18:
-	// the exit is named just "Portal", and a POH is full of "... space" build
-	// hotspots — requiring both is a solid house fingerprint that other
-	// instanced content won't match.
-	private static final String POH_PORTAL_NAME = "Portal";
-	private static final String POH_HOTSPOT_SUFFIX = " space";
-	private static final String POH_ORNATE_POOL_PREFIX = "Ornate pool";
-	private static final String POH_ORNATE_JEWELLERY_BOX_NAME = "Ornate jewellery box";
-	// Ticks to wait after a region load before judging the house contents
-	private static final int POH_SETTLE_TICKS = 3;
 
 	@Inject
 	private Client client;
@@ -107,14 +90,8 @@ public class AnnouncementTriggers
 	private final PmSequence pmSequence = new PmSequence(PM_SEQUENCE_PHRASES);
 	private boolean bankWarnedThisSession;
 
-	// POH scan state, reset on every region load
-	private boolean houseCheckPending;
-	private int houseSettleTicks;
-	private boolean sawExitPortal;
-	private boolean sawBuildHotspot;
-	private boolean sawOrnatePool;
-	private boolean sawOrnateJewelleryBox;
-	private final java.util.Set<String> scannedObjectNames = new java.util.HashSet<>();
+	// Player-owned-house check, restarted on every region load
+	private final HouseScan houseScan = new HouseScan();
 
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
@@ -130,13 +107,7 @@ public class AnnouncementTriggers
 		else if (event.getGameState() == GameState.LOADING)
 		{
 			// Every region load could be a house teleport; collect objects and judge later
-			houseCheckPending = true;
-			houseSettleTicks = 0;
-			sawExitPortal = false;
-			sawBuildHotspot = false;
-			sawOrnatePool = false;
-			sawOrnateJewelleryBox = false;
-			scannedObjectNames.clear();
+			houseScan.start();
 		}
 	}
 
@@ -325,27 +296,15 @@ public class AnnouncementTriggers
 		checkHouseAmenities();
 	}
 
-	/**
-	 * Detects passing the Al Kharid toll gate by watching for the player's position
-	 * crossing the gate's fence line between ticks (running covers 2 tiles per tick,
-	 * so checking "standing on the gate tile" would miss crossings).
-	 */
+	/** Passing the Al Kharid toll gate: sound, achievement, and the Prince Ali joke. */
 	private void checkGateCrossing(Player local)
 	{
 		WorldPoint current = local.getWorldLocation();
 		WorldPoint previous = lastTickPosition;
 		lastTickPosition = current;
 
-		if (previous == null || current.getPlane() != 0 || previous.getPlane() != 0)
-		{
-			return;
-		}
-
-		boolean nearGate = current.getY() >= GATE_MIN_Y && current.getY() <= GATE_MAX_Y
-			&& previous.getY() >= GATE_MIN_Y && previous.getY() <= GATE_MAX_Y;
-		boolean crossed = (previous.getX() < GATE_X && current.getX() >= GATE_X)
-			|| (previous.getX() >= GATE_X && current.getX() < GATE_X);
-		if (!nearGate || !crossed)
+		if (previous == null || !TollGate.crossed(previous.getX(), previous.getY(), previous.getPlane(),
+			current.getX(), current.getY(), current.getPlane()))
 		{
 			return;
 		}
@@ -364,27 +323,20 @@ public class AnnouncementTriggers
 
 	/**
 	 * A few ticks after a region load, judge whether we're in a player-owned house
-	 * (spotted its exit portal) that lacks the best pool and/or jewellery box.
+	 * that lacks the best pool and/or jewellery box.
 	 */
 	private void checkHouseAmenities()
 	{
-		if (!houseCheckPending || ++houseSettleTicks < POH_SETTLE_TICKS)
+		HouseScan.Verdict verdict = houseScan.tick();
+		if (verdict == HouseScan.Verdict.PENDING)
 		{
 			return;
 		}
-		houseCheckPending = false;
-
-		if (!scannedObjectNames.isEmpty())
+		if (!houseScan.getSeenNames().isEmpty())
 		{
-			log.debug("Instance scan: portal={} hotspots={} pool={} box={} objects={}",
-				sawExitPortal, sawBuildHotspot, sawOrnatePool, sawOrnateJewelleryBox, scannedObjectNames);
+			log.debug("Instance scan: {} objects={}", verdict, houseScan.getSeenNames());
 		}
-
-		if (!config.houseAmenitiesCheck() || !sawExitPortal || !sawBuildHotspot)
-		{
-			return;
-		}
-		if (!sawOrnatePool || !sawOrnateJewelleryBox)
+		if (verdict == HouseScan.Verdict.LACKING && config.houseAmenitiesCheck())
 		{
 			achievements.unlock(Achievement.HOMEOWNERS_SHAME);
 			announce("Brokie house.");
@@ -392,13 +344,13 @@ public class AnnouncementTriggers
 	}
 
 	/**
-	 * Collects notable objects while a (possible) house is loading. Only runs in
+	 * Collects object names while a (possible) house is loading. Only runs in
 	 * instanced regions, which is where player-owned houses live.
 	 */
 	@Subscribe
 	public void onGameObjectSpawned(GameObjectSpawned event)
 	{
-		if (!houseCheckPending || !client.isInInstancedRegion())
+		if (!houseScan.isScanning() || !client.getTopLevelWorldView().isInstance())
 		{
 			return;
 		}
@@ -412,28 +364,9 @@ public class AnnouncementTriggers
 			def = def.getImpostor();
 		}
 		String name = def == null ? null : def.getName();
-		if (name == null || "null".equals(name))
+		if (name != null && !"null".equals(name))
 		{
-			return;
-		}
-
-		scannedObjectNames.add(name);
-
-		if (POH_PORTAL_NAME.equalsIgnoreCase(name))
-		{
-			sawExitPortal = true;
-		}
-		else if (name.endsWith(POH_HOTSPOT_SUFFIX))
-		{
-			sawBuildHotspot = true;
-		}
-		else if (name.startsWith(POH_ORNATE_POOL_PREFIX))
-		{
-			sawOrnatePool = true;
-		}
-		else if (POH_ORNATE_JEWELLERY_BOX_NAME.equalsIgnoreCase(name))
-		{
-			sawOrnateJewelleryBox = true;
+			houseScan.see(name);
 		}
 	}
 
@@ -444,7 +377,7 @@ public class AnnouncementTriggers
 	@Subscribe
 	public void onItemContainerChanged(ItemContainerChanged event)
 	{
-		if (event.getContainerId() != InventoryID.BANK.getId()
+		if (event.getContainerId() != InventoryID.BANK
 			|| !config.bankValueWarning() || bankWarnedThisSession)
 		{
 			return;

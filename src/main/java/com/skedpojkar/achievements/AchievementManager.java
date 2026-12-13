@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.Set;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
@@ -37,6 +38,10 @@ public class AchievementManager
 
 	@Inject
 	private SkedpojkarConfig config;
+
+	/** Told (on whichever thread unlocked it) after any achievement unlocks, e.g. to redraw a list. */
+	@Setter
+	private Runnable unlockListener;
 
 	/** The unlocked achievement ids for the current character. */
 	public Set<String> getUnlocked()
@@ -70,6 +75,11 @@ public class AchievementManager
 		configManager.setRSProfileConfiguration(SkedpojkarConfig.GROUP, UNLOCKED_KEY,
 			String.join(",", unlocked));
 		log.debug("Achievement unlocked: {}", achievement.name());
+		Runnable listener = unlockListener;
+		if (listener != null)
+		{
+			listener.run();
+		}
 
 		if (!config.chatMessagesEnabled())
 		{

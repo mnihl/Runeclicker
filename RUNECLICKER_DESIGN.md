@@ -179,7 +179,8 @@ boost on a 5-min cooldown).
 ## Achievements
 
 Plugin-wide, not clicker-only — see `achievements/AchievementManager`. Viewed
-in a collapsible section at the bottom of the tab. Clicker achievements cover
+in their own side-panel tab (**Ach.**), grouped into Runeclicker, in-game and
+side-panel games. Clicker achievements cover
 lifetime points, clicks, prestiges, tiers, ascension, golden runes (caught and
 missed), crits, maxed pouches, big spending, and full attunement.
 
@@ -196,6 +197,11 @@ before any income accrues. Saves refuse to write unless the active character
 matches the loaded state, and a transient missing-save read keeps in-memory
 progress rather than wiping it — these guard against the login-timing wipe bug
 found in an early build.
+
+A save that can't be read (corrupt) is copied to the `runeClickerCorruptBackup`
+key before a fresh state replaces it, so it can still be inspected or
+repaired; a warning naming the key is logged. When the plugin is turned off,
+the clicker saves and stops its timer.
 
 A **Reset progress** button (bottom of the tab) wipes clicker state for the
 current character after confirmation; achievements are kept.

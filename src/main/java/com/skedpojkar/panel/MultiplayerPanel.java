@@ -12,8 +12,8 @@ import javax.swing.JPanel;
 
 /**
  * Party tic-tac-toe. Requires both players to run this plugin and be in the
- * same RuneLite party. The member with the lowest party id is X and moves
- * first; turns alternate and wins/draws are detected.
+ * same RuneLite party. Whoever moves first is X, the next member to move is
+ * O, and anyone else watches; turns alternate and wins/draws are detected.
  */
 public class MultiplayerPanel extends JPanel
 {

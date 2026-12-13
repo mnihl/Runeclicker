@@ -36,14 +36,13 @@ see it). Every trigger has its own toggle in the plugin settings:
 | You enter a house lacking an ornate pool / jewellery box | chat message | on |
 | Your opened bank is worth under a threshold (default 1M) | chat message, once per session | on |
 
-Level-up and your own death also print a chat message; the rest are sound-only.
+Level-up and your own death also print a chat message; the other sound
+triggers are sound-only.
 Clan triggers match the *type* of broadcast, never specific player names.
 Global settings: chat messages on/off, sounds on/off, volume (default 25).
 
-**Custom sounds:** all sounds are bundled and work out of the box. To replace
-one (or add one for a trigger that ships without a sound — currently
-`level_up`, `clan_kill`, `clan_death` and `clan_drop`), drop a `.wav` file with
-that name into `~/.runelite/skedpojkar-sounds/` (Windows:
+**Custom sounds:** every sound above is bundled and works out of the box. To
+replace one, drop a `.wav` file with that name into `~/.runelite/skedpojkar-sounds/` (Windows:
 `C:\Users\<you>\.runelite\skedpojkar-sounds\`). Your files always take
 precedence over the bundled ones. Files must be uncompressed PCM `.wav` — a
 renamed `.mp3` will not play. The folder and a `README.txt` listing the file
@@ -58,20 +57,25 @@ A sidebar button (orange spoon) opens a panel with tabs:
   and catchable golden runes), buy RS-flavored upgrades (pouches, essence
   miners, ZMI trips...), and prestige through the real rune tiers Air → Wrath,
   each doubling *all* your income. Beyond Wrath, Ascend the Runespan to spend
-  points on permanent perks. Earn achievements along the way. Progress saves
+  points on permanent perks. Progress saves
   per character; no offline gains (it only runs while you're logged in). See
   [RUNECLICKER_DESIGN.md](RUNECLICKER_DESIGN.md).
 - **TTT** — tic-tac-toe against a simple AI (win > block > center > random)
 - **Facts** — random facts from a built-in pool
 - **Party** — multiplayer tic-tac-toe (see below)
+- **Ach.** — every achievement in the plugin (Runeclicker, in-game and
+  side-panel ones), with what you've unlocked on this character. Secret ones
+  stay hidden until earned.
 
 ### Party tic-tac-toe
 
 Play tic-tac-toe with a friend through the game client: both players install
 this plugin and join the same party via RuneLite's built-in **Party plugin**
-(same passphrase). The member with the lowest party id is X and moves first,
-turns alternate, and wins/draws are detected. Designed for exactly 2 players.
-Moves are relayed over RuneLite's official party websocket; a short delay
+(same passphrase). Whoever moves first is X, the next member to move is O,
+turns alternate, and wins/draws are detected. Anyone else in the party watches
+the game. Someone who joins mid-game is sent the current board, and the game
+ends if one of its two players leaves. All party members need this version
+of the plugin or newer. Moves are relayed over RuneLite's official party websocket; a short delay
 before your own move appears is normal.
 
 ## Bugs & feature requests
@@ -80,8 +84,10 @@ Found a bug or want a feature? Open an issue on
 [GitHub](https://github.com/mnihl/Skedpojkar-plugin/issues). For bug reports,
 please include what happened, what you expected, and — if the client was open —
 the relevant lines from `~/.runelite/logs/client.log` (the plugin logs under
-`com.skedpojkar`). For Runeclicker problems, mention which character you were
-on and whether you play on multiple computers.
+`com.skedpojkar`). Issues are public: leave out your character name, and check
+pasted log lines for anything personal (such as your user name in a file
+path). For Runeclicker problems, say whether you switch between characters
+and whether you play on multiple computers.
 
 ## Privacy & rules
 
@@ -100,8 +106,9 @@ Extension Pack for Java; IntelliJ works too).
 Run [SkedpojkarPluginTest.java](src/test/java/com/skedpojkar/SkedpojkarPluginTest.java)'s
 `main` method (VM option `-ea` required) to boot a RuneLite client with the
 plugin loaded. `./gradlew build` compiles and runs the unit tests without
-launching. The tests cover the rules (Runeclicker maths and saves, tic-tac-toe,
-chat matching), not the UI. To see how long each Runeclicker tier takes for a
+launching. The tests cover the rules (Runeclicker maths and saves, tic-tac-toe and party
+games, chat matching, the toll gate and house checks), not the UI. GitHub
+Actions runs the same build on every push and pull request. To see how long each Runeclicker tier takes for a
 simulated player, run the `main` method of
 [RuneClickerSimulation.java](src/test/java/com/skedpojkar/clicker/RuneClickerSimulation.java).
 Logs are in `~/.runelite/logs/client.log`, under `com.skedpojkar`.
@@ -123,23 +130,28 @@ src/main/java/com/skedpojkar/
 ├── announce/
 │   ├── AnnouncementTriggers.java # @Subscribe event handlers → chat/sound
 │   ├── ClanBroadcast.java        # Classifies clan broadcasts by wording
-│   └── PmSequence.java           # Secret PM sequence progress
+│   ├── HouseScan.java            # Is this a player-owned house, and is it lacking?
+│   ├── PmSequence.java           # Secret PM sequence progress
+│   └── TollGate.java             # Al Kharid toll gate crossing check
 ├── clicker/
 │   ├── RuneClickerGame.java      # Runeclicker rules, numbers and save format (no UI)
 │   └── NumberText.java           # Formats Runeclicker's numbers as full-digit text
 ├── achievements/
-│   ├── Achievement.java          # Enum of all achievements (ids, descriptions)
+│   ├── Achievement.java          # Enum of all achievements (ids, groups, descriptions)
 │   └── AchievementManager.java   # Plugin-wide unlock/count tracking, per character
 ├── sound/
 │   ├── Sound.java                # Enum of sounds → expected .wav file names
 │   └── SoundEngine.java          # Bundled + user sounds, playback via AudioPlayer
 ├── multiplayer/
+│   ├── PartyGame.java            # Party game rules: board, seats, late-joiner sync
 │   ├── PartyGameMessage.java     # The message relayed between party members
-│   ├── PartyTicTacToe.java       # Shared board state + party send/receive
+│   ├── PartyTicTacToe.java       # Party send/receive, feeds PartyGame
 │   └── TicTacToeRules.java       # Win/draw/turn rules, shared with the solo tab
 └── panel/
     ├── SkedpojkarPanel.java      # The sidebar panel (tab container)
-    └── *Panel.java               # One class per tab, plain Java Swing
+    ├── *Panel.java               # One class per tab, plain Java Swing
+    ├── RuneButton.java           # Runeclicker's animated rune
+    └── CritFirePane.java         # Runeclicker's crit fire effect
 ```
 
 ### Recipes for common extensions
@@ -162,9 +174,9 @@ like `RuneClickerPanel` does. Only touch Swing from the Swing thread — if
 reacting to game/party events, wrap UI updates in `SwingUtilities.invokeLater`
 (see `PartyTicTacToe.notifyBoardChanged`).
 
-**Improve party tic-tac-toe:** remaining ideas — a challenge/accept handshake
-instead of an always-open board, and handling 3+ party members gracefully.
-New message types: extend `PartyMemberMessage`, register in the plugin's
+**Improve party tic-tac-toe:** remaining idea — a challenge/accept handshake
+instead of an always-open board. The rules live in `PartyGame` (tested in
+`PartyGameTest`). New message types: extend `PartyMemberMessage`, register in the plugin's
 `startUp()` with `wsClient.registerMessage(...)`, receive via an
 `@Subscribe on<ClassName>` method.
 

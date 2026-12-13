@@ -55,7 +55,12 @@ public class WelcomePanel extends JPanel
 		header(content, "Tic-tac-toe");
 		text(content, "TTT: play against a simple AI. Party: play a friend for real —"
 			+ " you both install this plugin and join the same party (the built-in"
-			+ " Party plugin, same passphrase). Lowest party id is X and moves first.");
+			+ " Party plugin, same passphrase). Whoever moves first is X, the next"
+			+ " player to move is O; anyone else in the party watches.");
+
+		header(content, "Achievements");
+		text(content, "Earned across the whole plugin — Runeclicker, in-game events"
+			+ " and the side-panel games. See them all in the Ach. tab.");
 
 		header(content, "Bugs & ideas");
 		text(content, "Something broken, or something you wish this plugin did?"

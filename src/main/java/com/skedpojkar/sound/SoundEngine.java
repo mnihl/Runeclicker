@@ -16,7 +16,7 @@ import net.runelite.client.audio.AudioPlayer;
 /**
  * Plays the sounds bundled with the plugin (this package's .wav resources).
  * A file with the same name in ~/.runelite/skedpojkar-sounds takes precedence,
- * so users can override any sound or add ones the plugin doesn't ship.
+ * so users can replace any sound with their own.
  * Playback goes through RuneLite's {@link AudioPlayer} (required for the Plugin Hub).
  */
 @Slf4j
@@ -44,14 +44,15 @@ public class SoundEngine
 		{
 			if (!SOUND_DIR.exists() && !SOUND_DIR.mkdirs())
 			{
-				log.warn("Could not create sound directory {}", SOUND_DIR);
+				// No full path: it contains the user's account name, and log
+				// lines get pasted into public bug reports
+				log.warn("Could not create the skedpojkar-sounds folder in the .runelite folder");
 				return;
 			}
 
 			StringBuilder sb = new StringBuilder()
 				.append("Drop .wav files (uncompressed PCM) with these exact names into this\n")
-				.append("folder to override Skedpojkar's built-in sounds, or to add sounds\n")
-				.append("for triggers that don't ship with one:\n\n");
+				.append("folder to replace Skedpojkar's built-in sounds:\n\n");
 			for (Sound sound : Sound.values())
 			{
 				for (String fileName : sound.getFileNames())

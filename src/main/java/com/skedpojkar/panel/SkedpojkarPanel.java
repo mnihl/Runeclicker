@@ -18,6 +18,8 @@ public class SkedpojkarPanel extends PluginPanel
 {
 	@Getter
 	private final RuneClickerPanel runeClickerPanel;
+	@Getter
+	private final AchievementsPanel achievementsPanel;
 
 	/**
 	 * Pin the panel to RuneLite's standard sidebar width. Without this, wide
@@ -46,17 +48,32 @@ public class SkedpojkarPanel extends PluginPanel
 		setLayout(new BorderLayout());
 
 		runeClickerPanel = new RuneClickerPanel(config, configManager, client, clientThread, itemManager, achievements);
+		achievementsPanel = new AchievementsPanel(achievements);
 
 		JTabbedPane tabs = new JTabbedPane();
-		// Small clean font + short titles so all five tabs fit a single row
-		// in the 225px sidebar (wrapped tab rows look ragged)
+		// Small clean font + short titles to keep the tab strip compact in the
+		// 225px sidebar (the RuneLite look wraps extra tabs into even rows)
 		tabs.setFont(new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.PLAIN, 11));
 		tabs.addTab("Info", new WelcomePanel());
 		tabs.addTab("Clicker", runeClickerPanel);
 		tabs.addTab("TTT", new TicTacToePanel(achievements));
 		tabs.addTab("Facts", new FactsPanel(achievements));
 		tabs.addTab("Party", new MultiplayerPanel(partyTicTacToe));
+		tabs.addTab("Ach.", null, achievementsPanel, "Achievements");
 
 		add(tabs, BorderLayout.CENTER);
+	}
+
+	/** Stops the clicker's timers and saves it; call when the plugin shuts down. */
+	public void shutDown()
+	{
+		runeClickerPanel.shutDown();
+	}
+
+	/** The character changed: reload everything that is saved per character. */
+	public void onProfileChanged()
+	{
+		runeClickerPanel.refresh();
+		achievementsPanel.refresh();
 	}
 }

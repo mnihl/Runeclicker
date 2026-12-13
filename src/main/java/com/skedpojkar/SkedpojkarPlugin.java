@@ -103,20 +103,35 @@ public class SkedpojkarPlugin extends Plugin
 		eventBus.unregister(announcementTriggers);
 		eventBus.unregister(partyTicTacToe);
 		partyTicTacToe.setBoardListener(null);
+		achievementManager.setUnlockListener(null);
+		SkedpojkarPanel oldPanel = panel;
+		if (oldPanel != null)
+		{
+			// Swing objects belong to the Swing thread. RuneLite normally calls
+			// shutDown() on it, so this saves before a restarted plugin loads
+			if (SwingUtilities.isEventDispatchThread())
+			{
+				oldPanel.shutDown();
+			}
+			else
+			{
+				SwingUtilities.invokeLater(oldPanel::shutDown);
+			}
+		}
 		panel = null;
 		navButton = null;
 
 		log.info("Skedpojkar stopped");
 	}
 
-	/** Clicker progress is stored per character, so re-read it when the character changes. */
+	/** Clicker progress and achievements are stored per character, so re-read them when the character changes. */
 	@Subscribe
 	public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
 	{
 		SkedpojkarPanel currentPanel = panel;
 		if (currentPanel != null)
 		{
-			SwingUtilities.invokeLater(currentPanel.getRuneClickerPanel()::refresh);
+			SwingUtilities.invokeLater(currentPanel::onProfileChanged);
 		}
 	}
 
