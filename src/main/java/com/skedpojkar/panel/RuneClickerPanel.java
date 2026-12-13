@@ -1,21 +1,32 @@
 package com.skedpojkar.panel;
 
 // Brings the game's constants (RUNE_NAMES, UPGRADE_NAMES, ...) into scope by bare name
-import static com.skedpojkar.clicker.NumberText.format;
-import static com.skedpojkar.clicker.NumberText.formatRate;
 import static com.skedpojkar.clicker.RuneClickerGame.*;
 
 import com.skedpojkar.SkedpojkarConfig;
 import com.skedpojkar.achievements.Achievement;
 import com.skedpojkar.achievements.AchievementManager;
+import com.skedpojkar.clicker.NewsLines;
+import com.skedpojkar.clicker.NumberText;
+import com.skedpojkar.clicker.RateMeter;
 import com.skedpojkar.clicker.RuneClickerGame;
 import com.skedpojkar.multiplayer.PartyLeaderboard;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Insets;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Random;
+import java.util.stream.Collectors;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -44,8 +55,9 @@ import net.runelite.client.util.AsyncBufferedImage;
  *
  * Click the rune to craft (small crit chance); buy upgrades that craft for
  * you; catch golden runes when they appear; prestige through the real rune
- * tiers (Air → Wrath, each doubling ALL income); after Wrath, Ascend for
- * Runespan points spent on permanent perks. Milestones print chat messages.
+ * tiers (Air → Wrath, each multiplying building income by 1.5 and clicks by
+ * 1.25); after Wrath, Ascend for Runespan points spent on permanent perks.
+ * Milestones print chat messages.
  * Idle income only accrues while the client is open and you're logged in.
  * All numbers are first-pass balance — tune freely (see RUNECLICKER_DESIGN.md).
  */
@@ -67,7 +79,20 @@ public class RuneClickerPanel extends JPanel
 	private static final int AUTOSAVE_EVERY_TICKS = 10;
 	/** How often (in 1 s ticks) the score goes to the party leaderboard. */
 	private static final int SHARE_SCORE_EVERY_TICKS = 30;
-	private static final long CLICK_FEEDBACK_MS = 1_500;
+	/** How often (in 1 s ticks) the news ticker moves on to the next headline. */
+	private static final int NEWS_EVERY_TICKS = 20;
+	private static final String NEWS_RESOURCE = "/com/skedpojkar/clicker_news.txt";
+	private static final NewsLines NEWS = loadNews();
+
+	// Shop text colours: what you can afford now, what you can't, and the row dimmed
+	private static final Color AFFORDABLE = new Color(110, 220, 120);
+	private static final Color UNAFFORDABLE = new Color(235, 105, 95);
+	private static final Color DIMMED = new Color(140, 140, 140);
+	private static final Color GOLD = new Color(255, 205, 40);
+	// The counters shrink their font to stay inside the sidebar as numbers grow
+	private static final int POINTS_FONT_SIZE = 15;
+	private static final int RATE_FONT_SIZE = 12;
+	private static final int FIT_WIDTH = 198;
 
 	// Shop row icons (item sprites). Some are stand-ins: the Wicked hood and
 	// Wizard Finix are RS3 flavor with no OSRS item, so mystic hat / air staff.
@@ -117,18 +142,26 @@ public class RuneClickerPanel extends JPanel
 	private boolean loggedIn;
 	private long nextGoldenAtMs;
 	private long goldenVisibleUntilMs;
-	private long clickFeedbackUntilMs;
 	private int ticksSinceSave;
 	private int ticksSinceShare;
+	private int ticksSinceNews;
+	private String headline;
+	private int glowTier = -1;
+	private int runeIconTier = -1;
+	// Points gained over the last minute, for the time-to-prestige estimate
+	private final RateMeter rateMeter = new RateMeter(60);
+	private Color normalText;
 
 	// UI
 	private final RuneButton runeButton;
-	private final CritFirePane critFirePane;
+	private final RuneStage stage;
 	private final Timer tickTimer;
-	private final JButton goldenButton = new JButton("Golden rune!");
+	private final JLabel statusLabel = new JLabel(" ", SwingConstants.CENTER);
 	private final JLabel pointsLabel = new JLabel("", SwingConstants.CENTER);
 	private final JLabel rateLabel = new JLabel("", SwingConstants.CENTER);
-	private final JLabel feedbackLabel = new JLabel(" ", SwingConstants.CENTER);
+	private final PrestigeBar prestigeBar = new PrestigeBar();
+	private final NewsTicker newsTicker = new NewsTicker();
+	private final BuildingStrip buildingStrip = new BuildingStrip(UPGRADE_NAMES);
 	private final JButton[] upgradeButtons = new JButton[UPGRADE_NAMES.length];
 	private final JLabel[] upgradeLabels = new JLabel[UPGRADE_NAMES.length];
 	private final JLabel[] upgradeIconLabels = new JLabel[UPGRADE_NAMES.length];
@@ -138,8 +171,14 @@ public class RuneClickerPanel extends JPanel
 	// shop manageable in the narrow sidebar. Not saved: all open on start.
 	private final JLabel upgradeHeaderLabel = new JLabel();
 	private boolean upgradesExpanded = true;
+	private boolean buildingUpgradesExpanded = true;
 	private boolean synergiesExpanded = true;
 	private boolean perksExpanded = true;
+	// Building upgrades, indexed building * BUILDING_UPGRADES_PER_BUILDING + k
+	private final JLabel buildingUpgradeHeaderLabel = new JLabel();
+	private final JButton[] buildingUpgradeButtons = new JButton[UPGRADE_NAMES.length * BUILDING_UPGRADES_PER_BUILDING];
+	private final JLabel[] buildingUpgradeLabels = new JLabel[buildingUpgradeButtons.length];
+	private final JPanel[] buildingUpgradeRows = new JPanel[buildingUpgradeButtons.length];
 	private final JLabel synergyHeaderLabel = new JLabel();
 	private final JButton[] synergyButtons = new JButton[SYNERGY_NAMES.length];
 	private final JLabel[] synergyLabels = new JLabel[SYNERGY_NAMES.length];
@@ -170,57 +209,57 @@ public class RuneClickerPanel extends JPanel
 		this.achievements = achievements;
 		this.leaderboard = leaderboard;
 		runeButton = new RuneButton(RUNE_SIZE, this::onRuneClicked);
-		critFirePane = new CritFirePane(itemManager, random);
+		stage = new RuneStage(runeButton, random, this::onGoldenClicked);
+		AsyncBufferedImage fireRune = itemManager.getImage(ItemID.FIRERUNE);
+		stage.setEmberIcon(fireRune); // drawn when used, so it picks up the loaded image by itself
 
 		setLayout(new BorderLayout(0, 8));
 		setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
-		// Top: the rune to click, counters, prestige, and the golden rune spot.
-		// The rune is a custom-painted component: bare sprite, smoothly animated
-		// scale (hover grow, press dip), always centered.
+		// Top: the rune on its stage (glow, floating numbers, golden runes),
+		// counters, and the way to the next prestige
 		pointsLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 15));
 		rateLabel.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
-		feedbackLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-		goldenButton.setBackground(ColorScheme.BRAND_ORANGE);
-		goldenButton.setFocusPainted(false);
-		goldenButton.setVisible(false);
-		goldenButton.addActionListener(e -> onGoldenClicked());
-		AsyncBufferedImage goldenImg = itemManager.getImage(ItemID.MOTHERLODE_NUGGET);
-		goldenButton.setIcon(new ImageIcon(goldenImg));
-		goldenImg.onLoaded(() ->
-		{
-			goldenButton.setIcon(new ImageIcon(goldenImg));
-			goldenButton.repaint();
-		});
+		statusLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
+		statusLabel.setForeground(GOLD);
+		normalText = pointsLabel.getForeground();
 
 		JPanel top = new JPanel();
 		top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
 		top.setOpaque(false);
-		critFirePane.add(runeButton);
-		for (Component c : new Component[]{critFirePane, feedbackLabel, pointsLabel, rateLabel, prestigeButton, goldenButton})
+		for (javax.swing.JComponent c : new javax.swing.JComponent[]{stage, statusLabel, pointsLabel, rateLabel, prestigeBar, prestigeButton})
 		{
-			((javax.swing.JComponent) c).setAlignmentX(Component.CENTER_ALIGNMENT);
+			c.setAlignmentX(Component.CENTER_ALIGNMENT);
 		}
-		top.add(critFirePane);
-		top.add(feedbackLabel);
+		top.add(stage);
+		top.add(statusLabel);
 		top.add(pointsLabel);
 		top.add(rateLabel);
 		top.add(Box.createVerticalStrut(6));
-		top.add(prestigeButton);
+		top.add(prestigeBar);
 		top.add(Box.createVerticalStrut(4));
-		top.add(goldenButton);
+		top.add(prestigeButton);
 		prestigeButton.addActionListener(e -> onPrestige());
 		// Cap widths: the fixed ~225px sidebar must never be widened (that
 		// resizes the client window). The prestige button is two lines tall so
 		// even huge full-digit costs stay legible.
 		prestigeButton.setPreferredSize(new Dimension(200, 42));
 		prestigeButton.setMaximumSize(new Dimension(200, 42));
-		goldenButton.setMaximumSize(new Dimension(200, 34));
 
 		// Middle: the shop
 		JPanel shop = new JPanel();
 		shop.setLayout(new BoxLayout(shop, BoxLayout.Y_AXIS));
 		shop.setOpaque(false);
+		// The buildings you own, as a row of icons with counts
+		buildingStrip.setAlignmentX(Component.LEFT_ALIGNMENT);
+		for (int i = 1; i < UPGRADE_NAMES.length; i++)
+		{
+			AsyncBufferedImage icon = itemManager.getImage(UPGRADE_ICON_IDS[i]);
+			buildingStrip.setIcon(i, icon);
+			icon.onLoaded(buildingStrip::repaint);
+		}
+		shop.add(buildingStrip);
+		shop.add(Box.createVerticalStrut(4));
 		upgradeHeaderLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
 		upgradeHeaderLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 2, 0));
 		upgradeHeaderLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -251,6 +290,29 @@ public class RuneClickerPanel extends JPanel
 		shop.add(shopRow(pouchIconLabel, pouchLabel, pouchButton));
 		daeyaltButton.addActionListener(e -> onDaeyaltButton());
 		shop.add(shopRow(itemIconLabel(ItemID.DAEYALT_SHARD), daeyaltLabel, daeyaltButton));
+
+		// Building upgrades: one-off doublings. Like synergies, a row only shows
+		// while it can be bought; owned ones are counted in the header.
+		buildingUpgradeHeaderLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+		buildingUpgradeHeaderLabel.setBorder(BorderFactory.createEmptyBorder(8, 0, 2, 0));
+		buildingUpgradeHeaderLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+		makeSectionToggle(buildingUpgradeHeaderLabel, () -> buildingUpgradesExpanded = !buildingUpgradesExpanded);
+		shop.add(buildingUpgradeHeaderLabel);
+		for (int b = 1; b < UPGRADE_NAMES.length; b++)
+		{
+			for (int k = 0; k < BUILDING_UPGRADES_PER_BUILDING; k++)
+			{
+				final int building = b;
+				final int upgrade = k;
+				int idx = b * BUILDING_UPGRADES_PER_BUILDING + k;
+				buildingUpgradeButtons[idx] = new JButton("Buy");
+				buildingUpgradeButtons[idx].addActionListener(e -> buyBuildingUpgrade(building, upgrade));
+				buildingUpgradeLabels[idx] = new JLabel();
+				buildingUpgradeRows[idx] = shopRow(itemIconLabel(UPGRADE_ICON_IDS[b]),
+					buildingUpgradeLabels[idx], buildingUpgradeButtons[idx]);
+				shop.add(buildingUpgradeRows[idx]);
+			}
+		}
 
 		// Synergies: one-off purchases. A row only shows while it can be bought;
 		// owned ones collapse into the header's count and tooltip.
@@ -311,6 +373,7 @@ public class RuneClickerPanel extends JPanel
 
 		add(top, BorderLayout.NORTH);
 		add(scroll, BorderLayout.CENTER);
+		add(newsTicker, BorderLayout.SOUTH);
 
 		scheduleNextGolden();
 		refresh();
@@ -330,7 +393,8 @@ public class RuneClickerPanel extends JPanel
 	{
 		tickTimer.stop();
 		runeButton.stop();
-		critFirePane.stop();
+		stage.stop();
+		newsTicker.stop();
 		saveState();
 	}
 
@@ -423,8 +487,10 @@ public class RuneClickerPanel extends JPanel
 		{
 			loadedProfileKey = configManager.getRSProfileKey();
 			loadState();
+			rateMeter.clear();
 			// Share the freshly loaded score on the next tick
 			ticksSinceShare = SHARE_SCORE_EVERY_TICKS - 1;
+			nextHeadline();
 		}
 		refreshUi();
 	}
@@ -440,17 +506,21 @@ public class RuneClickerPanel extends JPanel
 		RuneClickerGame.Click click = game.click(System.currentTimeMillis());
 		if (click.crit)
 		{
-			critFirePane.burst();
+			stage.burst();
+			stage.floatText("CRIT +" + format(click.gained), ColorScheme.BRAND_ORANGE, true);
 		}
-		showFeedback(click.crit ? "CRIT! +" + format(click.gained) : "+" + format(click.gained),
-			click.crit ? ColorScheme.BRAND_ORANGE : null);
+		else
+		{
+			stage.floatText("+" + format(click.gained), Color.WHITE, false);
+		}
+		stage.pulse();
 		checkMilestones();
 		refreshUi();
 	}
 
 	private void onGoldenClicked()
 	{
-		goldenButton.setVisible(false);
+		stage.hideGolden();
 		goldenVisibleUntilMs = 0;
 		scheduleNextGolden();
 		if (!loggedIn)
@@ -459,14 +529,8 @@ public class RuneClickerPanel extends JPanel
 		}
 
 		double jackpot = game.catchGolden(System.currentTimeMillis());
-		if (jackpot > 0)
-		{
-			showFeedback("Golden rune! +" + format(jackpot), ColorScheme.BRAND_ORANGE);
-		}
-		else
-		{
-			showFeedback("FRENZY! x" + FRENZY_MULTIPLIER + " for " + FRENZY_SECONDS + " s", ColorScheme.BRAND_ORANGE);
-		}
+		stage.floatText(jackpot > 0 ? "+" + format(jackpot) : "FRENZY x" + FRENZY_MULTIPLIER + "!", GOLD, true);
+		stage.pulse();
 		checkMilestones();
 		saveState();
 		refreshUi();
@@ -485,6 +549,15 @@ public class RuneClickerPanel extends JPanel
 		}
 		int bought = max ? game.buyMaxUpgrade(idx) : game.buyUpgrade(idx, bulk);
 		if (bought > 0)
+		{
+			saveState();
+			refreshUi();
+		}
+	}
+
+	private void buyBuildingUpgrade(int building, int k)
+	{
+		if (loggedIn && game.buyBuildingUpgrade(building, k))
 		{
 			saveState();
 			refreshUi();
@@ -562,13 +635,18 @@ public class RuneClickerPanel extends JPanel
 		String warning = game.isAscensionNext()
 			? "Ascend the Runespan? EVERYTHING resets (back to Air runes), but you gain 1 Runespan point to spend on permanent perks."
 			: "Prestige to " + RUNE_NAMES[game.getTier() + 1] + " runes? Points and upgrades reset"
-			+ (keepPouches ? " (pouches kept)" : "") + "; ALL income doubles permanently.";
+			+ (keepPouches ? " (pouches kept)" : "") + ".\nFor good: building income x" + TIER_INCOME_BASE
+			+ " and click income x" + CLICK_TIER_BASE + ".";
 		if (JOptionPane.showConfirmDialog(this, warning, "Are you sure?", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION)
 		{
 			return;
 		}
 
 		game.prestige();
+		// The new rune arrives with a flash and its own glow
+		glowTier = game.getTier();
+		stage.morphTo(RuneStage.TIER_COLORS[glowTier]);
+		runeButton.popIn();
 		checkMilestones();
 		saveState();
 		refreshUi();
@@ -588,7 +666,7 @@ public class RuneClickerPanel extends JPanel
 				saveState();
 				leaderboard.stopPublishing();
 				loggedIn = false;
-				goldenButton.setVisible(false);
+				stage.hideGolden();
 				refreshUi();
 			}
 			return;
@@ -601,23 +679,24 @@ public class RuneClickerPanel extends JPanel
 
 		long now = System.currentTimeMillis();
 		game.tick(now);
+		rateMeter.record(game.getLifetimePoints());
 
 		// Golden rune appearance/expiry
-		if (goldenButton.isVisible() && now > goldenVisibleUntilMs)
+		if (stage.isGoldenShowing() && now > goldenVisibleUntilMs)
 		{
-			goldenButton.setVisible(false);
+			stage.hideGolden();
 			scheduleNextGolden();
 		}
-		else if (!goldenButton.isVisible() && now >= nextGoldenAtMs)
+		else if (!stage.isGoldenShowing() && now >= nextGoldenAtMs)
 		{
 			goldenVisibleUntilMs = now + GOLDEN_VISIBLE_S * 1000L;
-			goldenButton.setVisible(true);
+			stage.showGolden(GOLDEN_VISIBLE_S * 1000L);
 			game.goldenAppeared();
 		}
 
-		if (now > clickFeedbackUntilMs)
+		if (++ticksSinceNews >= NEWS_EVERY_TICKS)
 		{
-			feedbackLabel.setText(" ");
+			nextHeadline();
 		}
 
 		checkMilestones();
@@ -814,11 +893,77 @@ public class RuneClickerPanel extends JPanel
 
 	// ---- UI ----
 
-	private void showFeedback(String text, java.awt.Color color)
+	/** Big numbers as the player chose in the config: every digit, or "1.234 billion". */
+	private String format(double value)
 	{
-		feedbackLabel.setText(text);
-		feedbackLabel.setForeground(color != null ? color : pointsLabel.getForeground());
-		clickFeedbackUntilMs = System.currentTimeMillis() + CLICK_FEEDBACK_MS;
+		return config.clickerShortNumbers() ? NumberText.formatShort(value) : NumberText.format(value);
+	}
+
+	/** Like {@link #format}, but small values keep a decimal ("0.5"). */
+	private String formatRate(double value)
+	{
+		return value < 1_000 ? NumberText.formatRate(value) : format(value);
+	}
+
+	/**
+	 * Sets a one-line label's text, shrinking its font (down to 9 pt) until it
+	 * fits the sidebar. Its preferred width is capped too, so a number that
+	 * still doesn't fit is cut short instead of widening the whole sidebar.
+	 */
+	private static void setFitted(JLabel label, String text, int maxSize)
+	{
+		Font font = label.getFont().deriveFont((float) maxSize);
+		while (font.getSize() > 9 && label.getFontMetrics(font).stringWidth(text) > FIT_WIDTH)
+		{
+			font = font.deriveFont((float) font.getSize() - 1);
+		}
+		label.setFont(font);
+		label.setText(text);
+		Dimension size = new Dimension(Math.min(FIT_WIDTH, label.getFontMetrics(font).stringWidth(text) + 4),
+			label.getFontMetrics(font).getHeight() + 2);
+		label.setPreferredSize(size);
+		label.setMaximumSize(new Dimension(FIT_WIDTH, size.height));
+	}
+
+	/** "Cost: N" in green when affordable, red when not. */
+	private String costText(double cost, double points)
+	{
+		return "<font color='" + hex(points >= cost ? AFFORDABLE : UNAFFORDABLE) + "'>Cost: " + format(cost) + "</font>";
+	}
+
+	/** Dims a shop row's text while it can't be bought. */
+	private void dim(JLabel label, boolean affordable)
+	{
+		label.setForeground(affordable ? normalText : DIMMED);
+	}
+
+	private static String hex(Color c)
+	{
+		return String.format("#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue());
+	}
+
+	private void nextHeadline()
+	{
+		ticksSinceNews = 0;
+		headline = NEWS.pick(game.getTier(), random, headline);
+		newsTicker.showHeadline(headline);
+	}
+
+	private static NewsLines loadNews()
+	{
+		try (InputStream in = RuneClickerPanel.class.getResourceAsStream(NEWS_RESOURCE))
+		{
+			if (in != null)
+			{
+				BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+				return NewsLines.parse(reader.lines().collect(Collectors.toList()));
+			}
+		}
+		catch (IOException e)
+		{
+			log.warn("Could not read the Runeclicker news", e);
+		}
+		return NewsLines.parse(Collections.emptyList());
 	}
 
 	private String upgradeDisplayName(int i)
@@ -829,24 +974,27 @@ public class RuneClickerPanel extends JPanel
 
 	private void refreshUi()
 	{
+		newsTicker.setVisible(config.clickerNews());
 		if (!loggedIn)
 		{
 			runeButton.setState("Log in", false);
-			pointsLabel.setText("Log in to craft runes.");
-			rateLabel.setText(" ");
+			stage.setActive(false);
+			setFitted(pointsLabel, "Log in to craft runes.", POINTS_FONT_SIZE);
+			setFitted(rateLabel, " ", RATE_FONT_SIZE);
+			statusLabel.setText(" ");
+			prestigeBar.setProgress(0, "", Color.GRAY);
 			prestigeButton.setText("Prestige");
 			prestigeButton.setEnabled(false);
-			for (JButton b : upgradeButtons)
+			buildingStrip.setCounts(new int[UPGRADE_NAMES.length]);
+			for (JButton[] group : new JButton[][]{upgradeButtons, perkButtons, synergyButtons, buildingUpgradeButtons})
 			{
-				b.setEnabled(false);
-			}
-			for (JButton b : perkButtons)
-			{
-				b.setEnabled(false);
-			}
-			for (JButton b : synergyButtons)
-			{
-				b.setEnabled(false);
+				for (JButton b : group)
+				{
+					if (b != null)
+					{
+						b.setEnabled(false);
+					}
+				}
 			}
 			pouchButton.setEnabled(false);
 			daeyaltButton.setEnabled(false);
@@ -861,27 +1009,55 @@ public class RuneClickerPanel extends JPanel
 		int pouchLevel = game.getPouchLevel();
 		int pouchMultiplier = (int) Math.pow(2, pouchLevel);
 		double gm = game.globalMultiplier(now);
+		double boost = game.boostMultiplier(now);
+		double idleIncome = game.pointsPerSecondExpected(now);
 
 		runeButton.setState(RUNE_NAMES[tier], true);
+		stage.setActive(true);
+		if (tier != glowTier)
+		{
+			glowTier = tier;
+			stage.setGlowColor(RuneStage.TIER_COLORS[tier]);
+		}
 		setRuneIcon();
-		pointsLabel.setText(format(points) + " points");
-		rateLabel.setText("+" + format(game.pointsPerClick(now)) + "/click, +"
-			+ format(game.pointsPerSecondExpected(now)) + "/s");
+		setFitted(pointsLabel, format(points) + " points", POINTS_FONT_SIZE);
+		setFitted(rateLabel, "+" + format(game.pointsPerClick(now)) + "/click, +" + format(idleIncome) + "/s", RATE_FONT_SIZE);
 
-		String gmExplained = "global = 2^tier x 3^attunement"
-			+ " (x2 Daeyalt, x" + FRENZY_MULTIPLIER + " frenzy while active) = " + formatRate(gm);
-		rateLabel.setToolTipText("<html>Click: (1 + talismans) x 2^pouches x global"
+		String boostsExplained = "boosts = 3^attunement (x2 Daeyalt, x" + FRENZY_MULTIPLIER
+			+ " frenzy while active) = " + formatRate(boost);
+		rateLabel.setToolTipText("<html>Click: (1 + talismans) x 2^pouches x " + CLICK_TIER_BASE + "^tier x boosts"
 			+ " (" + (int) (CRIT_CHANCE * 100) + "% chance of x" + CRIT_MULTIPLIER + " crit)<br>"
-			+ "Idle: sum of buildings (doubled at 10 / 25 / 50 / 100 owned, boosted by synergies)"
-			+ " x global + auto-clicks<br>"
-			+ gmExplained + "</html>");
+			+ "Idle: sum of buildings (x2 per building upgrade, plus synergies)"
+			+ " x " + TIER_INCOME_BASE + "^tier x boosts + auto-clicks<br>"
+			+ "Rune tier: buildings x" + formatRate(game.tierMultiplier())
+			+ ", clicks x" + String.format("%.2f", game.clickTierMultiplier()) + "<br>"
+			+ boostsExplained + "</html>");
+
+		// Active boosts, counting down
+		List<String> boosts = new ArrayList<>();
+		if (game.isFrenzyActive(now))
+		{
+			boosts.add("Frenzy x" + FRENZY_MULTIPLIER + ": " + (game.getFrenzyEndMs() - now + 999) / 1000 + "s");
+		}
+		if (game.isDaeyaltActive(now))
+		{
+			boosts.add("Daeyalt x2: " + (game.getDaeyaltBoostEndMs() - now + 999) / 1000 + "s");
+		}
+		statusLabel.setText(boosts.isEmpty() ? " " : String.join("  ·  ", boosts));
+
+		// The village: every building you own, with counts
+		int[] counts = new int[UPGRADE_NAMES.length];
+		for (int i = 1; i < counts.length; i++)
+		{
+			counts[i] = game.getUpgradeCount(i);
+		}
+		buildingStrip.setCounts(counts);
 
 		for (int i = 0; i < UPGRADE_NAMES.length; i++)
 		{
 			// Show what buying one actually yields right now, ALL multipliers
-			// included — talismans are boosted by pouches too, not just tier.
-			// ZMI shows its expected yield to agree with the top rate line.
-			// Buildings above the current rune tier aren't sold yet
+			// included. ZMI shows its expected yield to agree with the top rate
+			// line. Buildings above the current rune tier aren't sold yet.
 			boolean unlocked = game.isUpgradeUnlocked(i);
 			upgradeRows[i].setVisible(unlocked && upgradesExpanded);
 			if (!unlocked)
@@ -890,46 +1066,55 @@ public class RuneClickerPanel extends JPanel
 			}
 
 			int owned = game.getUpgradeCount(i);
-			int milestoneMult = milestoneMultiplier(owned);
-			int nextMilestone = nextMilestone(owned);
-			String milestoneLine = "<br>Owning 10 / 25 / 50 / 100 doubles this building (now x" + milestoneMult + ")."
-				+ (nextMilestone > 0 ? " Next doubling at " + nextMilestone + " owned." : "");
-			double synergyMult = game.synergyMultiplier(i);
-			if (synergyMult > 1)
-			{
-				milestoneLine += "<br>Synergies: x" + String.format("%.2f", synergyMult) + ".";
-			}
-			double idleRate = UPGRADE_IDLE_RATES[i] * milestoneMult * synergyMult * gm
-				* (i == ZMI_INDEX ? game.zmiYieldFactor() : 1);
-			String effect = i == 0
-				? "+" + formatRate(pouchMultiplier * gm) + "/click"
-				: "+" + formatRate(idleRate) + "/s";
-			upgradeLabels[i].setText(html(upgradeDisplayName(i) + " x" + game.getUpgradeCount(i)
-				+ " (" + effect + ")<br>Cost: " + format(game.upgradeCost(i))));
-			upgradeButtons[i].setEnabled(points >= game.upgradeCost(i));
-
+			double cost = game.upgradeCost(i);
+			boolean affordable = points >= cost;
+			upgradeButtons[i].setEnabled(affordable);
+			dim(upgradeLabels[i], affordable);
 			if (i == 0)
 			{
-				upgradeLabels[i].setToolTipText("<html>Points/click = (1 + talismans) x 2^pouches x global<br>"
-					+ "= (1 + " + game.getUpgradeCount(0) + ") x " + pouchMultiplier + " x " + formatRate(gm)
+				double perTalisman = pouchMultiplier * game.clickTierMultiplier() * boost;
+				upgradeLabels[i].setText(html(upgradeDisplayName(i) + " x" + owned
+					+ " (+" + formatRate(perTalisman) + "/click)<br>" + costText(cost, points)));
+				upgradeLabels[i].setToolTipText("<html>Points/click = (1 + talismans) x 2^pouches x "
+					+ CLICK_TIER_BASE + "^tier x boosts<br>"
+					+ "= (1 + " + owned + ") x " + pouchMultiplier + " x " + String.format("%.2f", game.clickTierMultiplier())
+					+ " x " + formatRate(boost)
 					+ (game.isSynergyOwned(SYNERGY_CLICK) ? " + " + SYNERGY_NAMES[SYNERGY_CLICK] : "")
-					+ " = " + format(game.pointsPerClick(now)) + "<br>" + gmExplained + "</html>");
+					+ " = " + format(game.pointsPerClick(now)) + "<br>" + boostsExplained + "</html>");
+				continue;
 			}
-			else if (i == ZMI_INDEX)
+
+			int upgrades = game.ownedBuildingUpgrades(i);
+			double synergyMult = game.synergyMultiplier(i);
+			double zmi = i == ZMI_INDEX ? game.zmiYieldFactor() : 1;
+			double each = UPGRADE_IDLE_RATES[i] * Math.pow(2, upgrades) * synergyMult * gm * zmi;
+			double all = each * owned;
+			upgradeLabels[i].setText(html(upgradeDisplayName(i) + " x" + owned
+				+ " (+" + formatRate(each) + "/s)<br>" + costText(cost, points)));
+
+			StringBuilder tip = new StringBuilder("<html><b>").append(UPGRADE_NAMES[i]).append("</b><br>")
+				.append("Each: +").append(formatRate(each)).append("/s");
+			if (owned > 0)
 			{
-				String zmiLine = game.getPerkCount(PERK_PERFECT_ZMI) > 0
-					? "Perfect Ourania: never fails."
-					: "10% of seconds yield nothing (it's ZMI).";
-				upgradeLabels[i].setToolTipText("<html>Each produces " + formatRate(UPGRADE_IDLE_RATES[i])
-					+ "/s base x milestones x global. " + zmiLine + "<br>Expected: "
-					+ formatRate(idleRate) + "/s<br>" + gmExplained + milestoneLine + "</html>");
+				tip.append(", all ").append(owned).append(": +").append(formatRate(all)).append("/s (")
+					.append(Math.round(idleIncome > 0 ? 100 * all / idleIncome : 0)).append("% of idle income)");
 			}
-			else
+			tip.append("<br>Buying one pays for itself in ~").append(NumberText.duration(cost / each))
+				.append("<br>Base ").append(formatRate(UPGRADE_IDLE_RATES[i])).append("/s, x").append(1 << upgrades)
+				.append(" from ").append(upgrades).append(" of ").append(BUILDING_UPGRADES_PER_BUILDING)
+				.append(" building upgrades");
+			if (synergyMult > 1)
 			{
-				upgradeLabels[i].setToolTipText("<html>Each produces " + formatRate(UPGRADE_IDLE_RATES[i])
-					+ "/s base x milestones x global = " + formatRate(idleRate) + "/s<br>"
-					+ gmExplained + milestoneLine + "</html>");
+				tip.append(", x").append(String.format("%.2f", synergyMult)).append(" from synergies");
 			}
+			tip.append(", x").append(formatRate(gm)).append(" rune tier and boosts");
+			if (i == ZMI_INDEX)
+			{
+				tip.append(game.getPerkCount(PERK_PERFECT_ZMI) > 0
+					? "<br>Perfect Ourania: never fails."
+					: "<br>10% of seconds yield nothing (it's ZMI).");
+			}
+			upgradeLabels[i].setToolTipText(tip.append("</html>").toString());
 		}
 
 		upgradeHeaderLabel.setText(arrow(upgradesExpanded) + "Upgrades");
@@ -961,12 +1146,14 @@ public class RuneClickerPanel extends JPanel
 		{
 			pouchLabel.setText(html("All pouches owned<br>(x" + pouchMultiplier + "/click)"));
 			pouchButton.setEnabled(false);
+			dim(pouchLabel, true);
 		}
 		else
 		{
-			pouchLabel.setText(html(POUCH_NAMES[pouchLevel] + " (x2/click)<br>Cost: "
-				+ format(game.nextPouchCost())));
-			pouchButton.setEnabled(points >= game.nextPouchCost());
+			boolean affordable = points >= game.nextPouchCost();
+			pouchLabel.setText(html(POUCH_NAMES[pouchLevel] + " (x2/click)<br>" + costText(game.nextPouchCost(), points)));
+			pouchButton.setEnabled(affordable);
+			dim(pouchLabel, affordable);
 		}
 		pouchLabel.setToolTipText("<html>Each pouch doubles points per click —<br>"
 			+ "including what talismans add. Currently x" + pouchMultiplier
@@ -976,30 +1163,68 @@ public class RuneClickerPanel extends JPanel
 		if (!game.isDaeyaltOwned())
 		{
 			daeyaltLabel.setText(html("Daeyalt shard infusion<br>(x2 for " + DAEYALT_BOOST_SECONDS
-				+ " s) Cost: " + format(DAEYALT_COST)));
+				+ " s) " + costText(DAEYALT_COST, points)));
 			daeyaltButton.setText("Buy");
 			daeyaltButton.setEnabled(points >= DAEYALT_COST);
+			dim(daeyaltLabel, points >= DAEYALT_COST);
 		}
 		else if (game.isDaeyaltActive(now))
 		{
 			daeyaltLabel.setText(html("Daeyalt boost ACTIVE: " + (game.getDaeyaltBoostEndMs() - now) / 1000 + " s"));
 			daeyaltButton.setText("Active");
 			daeyaltButton.setEnabled(false);
+			dim(daeyaltLabel, true);
 		}
 		else if (now < game.getDaeyaltCooldownEndMs())
 		{
 			daeyaltLabel.setText(html("Daeyalt recharging: " + (game.getDaeyaltCooldownEndMs() - now) / 1000 + " s"));
 			daeyaltButton.setText("Wait");
 			daeyaltButton.setEnabled(false);
+			dim(daeyaltLabel, false);
 		}
 		else
 		{
 			daeyaltLabel.setText(html("Daeyalt shard infusion ready"));
 			daeyaltButton.setText("Infuse");
 			daeyaltButton.setEnabled(true);
+			dim(daeyaltLabel, true);
 		}
 		daeyaltLabel.setToolTipText("<html>While active: ALL income x2 (clicks and idle)<br>for "
 			+ DAEYALT_BOOST_SECONDS + " s, then " + (DAEYALT_COOLDOWN_SECONDS / 60) + " min cooldown.</html>");
+
+		// Building upgrades: rows for the ones on offer, the rest counted in the header
+		int buildingUpgradesToBuy = 0;
+		for (int b = 1; b < UPGRADE_NAMES.length; b++)
+		{
+			for (int k = 0; k < BUILDING_UPGRADES_PER_BUILDING; k++)
+			{
+				int idx = b * BUILDING_UPGRADES_PER_BUILDING + k;
+				boolean show = !game.isBuildingUpgradeOwned(b, k) && game.isBuildingUpgradeOffered(b, k);
+				buildingUpgradeRows[idx].setVisible(show && buildingUpgradesExpanded);
+				if (!show)
+				{
+					continue;
+				}
+				buildingUpgradesToBuy++;
+				double cost = buildingUpgradeCost(b, k);
+				boolean affordable = points >= cost;
+				buildingUpgradeLabels[idx].setText(html(BUILDING_UPGRADE_NAMES[b][k] + "<br>" + costText(cost, points)));
+				double zmi = b == ZMI_INDEX ? game.zmiYieldFactor() : 1;
+				buildingUpgradeLabels[idx].setToolTipText("<html>" + UPGRADE_NAMES[b] + " output x2:<br>+"
+					+ formatRate(game.buildingRate(b) * gm * zmi) + "/s right now.<br>Offered once "
+					+ BUILDING_UPGRADE_COUNTS[k] + " are owned. One-off; resets on prestige.</html>");
+				buildingUpgradeButtons[idx].setEnabled(affordable);
+				dim(buildingUpgradeLabels[idx], affordable);
+			}
+		}
+		int buildingUpgradesOwned = game.ownedBuildingUpgradeCount();
+		buildingUpgradeHeaderLabel.setVisible(buildingUpgradesToBuy > 0 || buildingUpgradesOwned > 0);
+		buildingUpgradeHeaderLabel.setText(html(arrow(buildingUpgradesExpanded) + "Building upgrades — "
+			+ buildingUpgradesOwned + " owned"
+			+ (!buildingUpgradesExpanded && buildingUpgradesToBuy > 0 ? " (" + buildingUpgradesToBuy + " to buy)" : "")));
+		buildingUpgradeHeaderLabel.setToolTipText("<html>Each doubles one building's output.<br>"
+			+ "More appear at " + BUILDING_UPGRADE_COUNTS[1] + ", " + BUILDING_UPGRADE_COUNTS[2] + ", "
+			+ BUILDING_UPGRADE_COUNTS[3] + " and " + BUILDING_UPGRADE_COUNTS[4] + " owned.</html>");
 
 		// Synergies: rows for the ones on offer, the rest summed up in the header
 		StringBuilder ownedSynergies = new StringBuilder();
@@ -1016,10 +1241,12 @@ public class RuneClickerPanel extends JPanel
 			}
 			if (show)
 			{
-				synergyLabels[i].setText(html(SYNERGY_NAMES[i] + "<br>Cost: " + format(SYNERGY_COSTS[i])));
+				boolean affordable = points >= SYNERGY_COSTS[i];
+				synergyLabels[i].setText(html(SYNERGY_NAMES[i] + "<br>" + costText(SYNERGY_COSTS[i], points)));
 				synergyLabels[i].setToolTipText("<html>" + synergyEffect(i)
 					+ ".<br>One-off purchase; resets on prestige.</html>");
-				synergyButtons[i].setEnabled(points >= SYNERGY_COSTS[i]);
+				synergyButtons[i].setEnabled(affordable);
+				dim(synergyLabels[i], affordable);
 			}
 		}
 		int synergiesOwned = game.ownedSynergyCount();
@@ -1059,6 +1286,7 @@ public class RuneClickerPanel extends JPanel
 				+ (maxed ? " (owned)" : "<br>Cost: 1 Runespan point")));
 			perkLabels[i].setToolTipText("<html>" + PERK_DESCRIPTIONS[i] + "</html>");
 			perkButtons[i].setEnabled(unspent >= 1 && !maxed);
+			dim(perkLabels[i], maxed || unspent >= 1);
 		}
 
 		statsLabel.setText(html("Lifetime: " + format(game.getLifetimePoints()) + " points, "
@@ -1069,20 +1297,48 @@ public class RuneClickerPanel extends JPanel
 			+ "<br><br>Tip: Shift-click a Buy button to buy up to " + BULK_BUY_COUNT
 			+ ", Ctrl-click to buy as many as you can afford."));
 
+		// The way to the next prestige: a bar with the share done and a rough
+		// time left, from the last minute's gains or the idle rate, whichever is higher
+		double prestigeCost = game.prestigeCost();
+		double fraction = points / prestigeCost;
+		double perSecond = Math.max(rateMeter.perSecond(), idleIncome);
+		String barText;
+		if (fraction >= 1)
+		{
+			barText = game.isAscensionNext() ? "Ready to ascend!" : "Ready to prestige!";
+		}
+		else
+		{
+			barText = (int) (fraction * 100) + "%"
+				+ (perSecond > 0 ? "  ·  ~" + NumberText.duration((prestigeCost - points) / perSecond) + " left" : "");
+		}
+		prestigeBar.setProgress(fraction, barText, game.isAscensionNext() ? GOLD : RuneStage.TIER_COLORS[tier + 1]);
+		prestigeBar.setToolTipText("<html>" + format(points) + " of " + format(prestigeCost) + " points.<br>"
+			+ "Time left is a guess from the last minute's income.</html>");
 
 		// Two lines: action on top, full cost below — no hover needed to read it
 		String prestigeLine = game.isAscensionNext()
 			? "Ascend the Runespan" : "Prestige: " + RUNE_NAMES[tier + 1];
 		prestigeButton.setText("<html><center>" + prestigeLine
-			+ "<br>" + format(game.prestigeCost()) + "</center></html>");
-		prestigeButton.setToolTipText("Cost: " + format(game.prestigeCost()) + " points");
+			+ "<br>" + format(prestigeCost) + "</center></html>");
+		prestigeButton.setToolTipText("Cost: " + format(prestigeCost) + " points");
 		prestigeButton.setEnabled(game.canPrestige());
 	}
 
 	private void setRuneIcon()
 	{
-		AsyncBufferedImage img = itemManager.getImage(RUNE_ITEM_IDS[game.getTier()]);
-		Runnable apply = () -> runeButton.setSprite(img);
+		int tier = game.getTier();
+		if (tier == runeIconTier)
+		{
+			return;
+		}
+		runeIconTier = tier;
+		AsyncBufferedImage img = itemManager.getImage(RUNE_ITEM_IDS[tier]);
+		Runnable apply = () ->
+		{
+			runeButton.setSprite(img);
+			stage.setRuneSprite(img);
+		};
 		apply.run();
 		img.onLoaded(apply);
 	}

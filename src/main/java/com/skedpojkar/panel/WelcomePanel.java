@@ -54,9 +54,9 @@ public class WelcomePanel extends JPanel
 		header(content, "Runeclicker");
 		text(content, "A runecrafting idle clicker. Click the rune to craft, buy"
 			+ " upgrades that craft for you, and prestige up the rune tiers"
-			+ " Air → Wrath — each tier doubles ALL income, so rebuilding is"
-			+ " fast. Beyond Wrath lies the Runespan.");
-		text(content, "Crits, golden runes and milestones await. Shift-click a Buy"
+			+ " Air → Wrath — each tier boosts your buildings x1.5 and your"
+			+ " clicks x1.25 for good. Beyond Wrath lies the Runespan.");
+		text(content, "Crits, golden runes and building upgrades await. Shift-click a Buy"
 			+ " button to buy up to 10 at once, Ctrl-click to buy as many as you"
 			+ " can afford. Progress is saved per character and"
 			+ " only accrues while you're logged in — no offline gains.");

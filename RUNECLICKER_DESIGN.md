@@ -15,96 +15,103 @@ the time per tier a change produces.
 - Points buy **shop upgrades**: the talisman adds to points/click; the rest
   generate points/second (idle). Idle only accrues while logged in.
 - At the **prestige cost** you reset points and upgrades, advance to the next
-  rune, and permanently double *all* income (clicks and idle).
+  rune, and permanently multiply building income by 1.5 and click income by
+  1.25.
 - **Golden runes** appear every 3–10 min for 10 s; catch one for a points
   jackpot or a ×7 income frenzy (30 s), 50/50.
 
 ## Income
 
-`pointsPerClick = (1 + talismans) × 2^pouches × globalMultiplier`
-`pointsPerSecond = Σ(building rate × count × milestones) × globalMultiplier + autoClicks`
-`milestones = ×2 for each of 10 / 25 / 50 / 100 owned of that building (×16 at 100)`
-`globalMultiplier = 2^tier × 3^attunement` (×2 during Daeyalt, ×7 during frenzy)
+`pointsPerClick = (1 + talismans) × 2^pouches × 1.25^tier × boosts` (+ Practised hands)
+`pointsPerSecond = Σ(building rate × count × 2^building upgrades × synergies) × 1.5^tier × boosts + autoClicks`
+`boosts = 3^attunement` (×2 during Daeyalt, ×7 during frenzy)
 
-So each prestige doubles the whole economy — the same upgrades at the same
-prices then produce double, making rebuilds fast. Prestige costs grow much
-faster than that (see below), so the doubling speeds up the rebuild, not the
-tier.
+Clicks get a smaller share of each prestige than buildings (`CLICK_TIER_BASE`
+1.25 against `TIER_INCOME_BASE` 1.5): by Wrath buildings are ×292 and clicks
+×23. Clicking carries the first tiers; later the buildings do, and clicking
+mostly adds through "Practised hands" (3% of a second of building income per
+click). Prestige costs grow much faster than income (see below), so the
+multiplier speeds up the rebuild, not the tier.
 
 ## Prestige tiers
 
 Real Runecrafting unlock order, 15 tiers: Air, Mind, Water, Earth, Fire, Body,
 Cosmic, Chaos, Astral, Nature, Law, Death, Blood, Soul, Wrath.
 
-`cost = xpForLevel(PRESTIGE_LEVELS[tier]) × 4^tier × ASCENSION_COST_FACTOR^ascensions`
+`cost = xpForLevel(PRESTIGE_LEVELS[tier]) × 3^tier × ASCENSION_COST_FACTOR^ascensions`
 
 The base is the **real OSRS experience** for a level, via the authentic
 `xpForLevel` formula; each tier has its own level in the `PRESTIGE_LEVELS`
-table. The `× 4^tier` is there because income doubles every prestige while
+table. The `× 3^tier` is there because income grows every prestige while
 shop prices stay flat, and bigger buildings unlock on the way up: without a
 steep ramp the late tiers took seconds (in v1.0 a full ascension took under 7
 minutes of clicking).
 
 | Prestige | Level | Cost | Unlocks |
 |---|---|---|---|
-| Air → Mind | 14 | 2,107 | |
-| Mind → Water | 24 | 28,112 | |
-| Water → Earth | 31 | 237,328 | |
-| Earth → Fire | 37 | 1,758,272 | Abyss runner |
-| Fire → Body | 45 | 15,747,072 | |
-| Body → Cosmic | 65 | 460,214,272 | |
-| Cosmic → Chaos | 80 | 8,134,934,528 | Blood altar runner |
-| Chaos → Astral | 100 | 235,784,765,440 | |
-| Astral → Nature | 106 | 1,708,433,866,752 | |
-| Nature → Law | 106 | 6,833,735,467,008 | Guardians of the Rift |
-| Law → Death | 120 | 109,338,340,360,192 | |
-| Death → Blood | 118 | 358,776,913,788,928 | |
-| Blood → Soul | 115 | ~1.07 quadrillion | Runespan siphon |
-| Soul → Wrath | 130 | ~18.8 quadrillion | |
-| Wrath → Ascend | 132 | ~91.8 quadrillion | |
+| Air → Mind | 28 | 10,824 | |
+| Mind → Water | 30 | 40,089 | |
+| Water → Earth | 28 | 97,416 | |
+| Earth → Fire | 30 | 360,801 | Abyss runner |
+| Fire → Body | 34 | 1,638,144 | |
+| Body → Cosmic | 41 | 10,004,553 | |
+| Cosmic → Chaos | 52 | 90,148,140 | Blood altar runner |
+| Chaos → Astral | 68 | 1,323,204,984 | |
+| Astral → Nature | 87 | 26,062,220,934 | |
+| Nature → Law | 98 | 232,369,742,898 | Guardians of the Rift |
+| Law → Death | 115 | 3,752,885,353,707 | |
+| Death → Blood | 118 | 15,152,991,759,054 | |
+| Blood → Soul | 120 | ~55.4 trillion | Runespan siphon |
+| Soul → Wrath | 135 | ~734 trillion | |
+| Wrath → Ascend | 133 | ~1.81 quadrillion | |
 
 The levels are not strictly rising: a tier where a new building has just
 unlocked needs a big jump in cost, the tiers after it less. The cost itself
 always rises. Two levels are above 126, the highest (virtual) level in OSRS;
 the experience formula simply continues past it.
 
-From the fourth run on (three ascensions) the last costs pass what a 64-bit
-whole number holds (~9.2 quintillion); they are still shown with full digits.
+From about the sixth run on the last costs pass what a 64-bit whole number
+holds (~9.2 quintillion); they are still shown with full digits.
 
 **Pacing.** The levels were fitted with `RuneClickerSimulation` so that, for a
 player clicking once a second, each tier takes about 1.3× as long as the one
-before: about 4 minutes for Air, about 2.7 hours for Wrath. Simulated time to
+before: about 8 minutes for Air, about 5.5 hours for Wrath. Simulated time to
 the first ascension (golden runes and Daeyalt ignored, so real play is a
 little faster):
 
-| Player | First ascension |
-|---|---|
-| Idle only | ~13.5 h |
-| 1 click/s | ~11.5 h |
-| 3 clicks/s | ~9.5 h |
-| 6 clicks/s | ~8 h |
+| Player | First ascension | Second run |
+|---|---|---|
+| Idle only | ~27.5 h | ~28 h |
+| 1 click/s | ~23 h | ~25 h |
+| 3 clicks/s | ~20 h | ~22.5 h |
+| 6 clicks/s | ~17.5 h | ~20 h |
 
-Clicking matters most in the early tiers. Later the buildings carry the
-income, but the "Practised hands" synergy ties click value to building
-income, so an active clicker stays ahead through the whole run.
+That is about twice as long as before v6 (~11.5 h at 1 click/s). Clicking
+fast matters a lot in the first tiers (Air takes 1h at idle, 8 min at 1/s,
+1.5 min at 6/s) and little in the last ones (Wrath: 5h46m idle, 4h33m at
+6/s).
 
-To retune, run `RuneClickerSimulation` with the arguments `fit 2.7 1.3 1`
+To retune, run `RuneClickerSimulation` with the arguments `fit 5.4 1.3 1`
 (hours for the Wrath tier, growth per tier, clicks per second): it prints a
 suggested level table. Or change one level and rerun the pacing table; one
 level is about 10% more cost. Refit after any change to buildings, synergies
 or multipliers.
 
 **After ascension** all prestige costs are multiplied by
-`ASCENSION_COST_FACTOR^ascensions` (factor 5.0). It has to be well above
+`ASCENSION_COST_FACTOR^ascensions` (factor 6.5). It has to be well above
 attunement's ×3 income per point, otherwise each ascension makes the next run
-easier; at 5.0 the second run takes about an hour longer than the first.
+easier; at 6.5 the second run takes an hour or two longer than the first
+(its early tiers are quicker, its late tiers slower).
 Set the factor to 1.0 to disable.
 
 History: ×10/tier (diverged) → ×3/tier → OSRS XP to level 99 (too fast) → OSRS
 XP to level 126 + per-ascension scaling ×2 (v1.0; late tiers took seconds) →
 fitted level table × 2^tier, ascension ×4 → four more buildings, tier unlocks
 and ownership milestones; refitted table × 4^tier, ascension ×5 → synergies
-(they cut a run from ~11 h to under 5 h on the old table); table refitted.
+(they cut a run from ~11 h to under 5 h on the old table); table refitted →
+v6: prestige ×1.5 buildings / ×1.25 clicks instead of ×2 for all, buyable
+building upgrades instead of free milestones, refitted table × 3^tier for a
+run about twice as long, ascension ×6.5.
 
 ## Ascension (second prestige layer)
 
@@ -123,9 +130,10 @@ your first ascension):
 Repeatable cost = `baseCost × 1.15^owned`; reset on prestige. A plain click
 on Buy buys one, Shift-click up to 10, Ctrl-click as many as the points allow.
 
-The Upgrades, Synergies and Runespan perks sections fold away when their
-header is clicked (all open on start; not saved). Numbers are always shown
-with full digits (`NumberText`), however large.
+The Upgrades, Building upgrades, Synergies and Runespan perks sections fold
+away when their header is clicked (all open on start; not saved). Numbers are
+shown with full digits (`NumberText`), however large, unless the player turns
+on **Short number names** in the config ("1.234 billion").
 
 | Upgrade | Effect | Base cost |
 |---|---|---|
@@ -144,9 +152,14 @@ The four big buildings only appear in the shop from their rune tier on
 (`UPGRADE_UNLOCK_TIERS`), so they are locked again after an ascension. The
 shop shows a "??? — unlocks at X runes" line for the next one.
 
-**Ownership milestones:** owning 10, 25, 50 and 100 of an idle building each
-double that building's output (`MILESTONE_COUNTS`). Talismans have none.
-Nothing extra is saved for this; it is derived from the counts.
+**Building upgrades:** five one-off purchases per idle building, each
+doubling that building's output. Upgrade k is offered once 1, 10, 25, 50 or
+100 of the building are owned (`BUILDING_UPGRADE_COUNTS`) and costs the
+building's base cost × 10, 50, 500, 50,000 or 5,000,000
+(`BUILDING_UPGRADE_COST_FACTORS`). They reset on prestige. Names are RS gear
+and lore (`BUILDING_UPGRADE_NAMES`), e.g. Iron → Rune pickaxes for the Rune
+essence miner. Talismans have none. Before v6 the same doublings at 10 / 25 /
+50 / 100 owned were free.
 
 **Synergies:** one-off purchases that make buildings boost each other. Each
 building feeds the next bigger one: with the synergy owned, the target gets
@@ -166,7 +179,7 @@ bought, and owned ones collapse into a "Synergies — n of 9 active" line.
 | Blood trail | Abyss runner → Blood altar runner | 150,000,000 |
 | Blood for the rift | Blood altar runner → Guardians of the Rift | 900,000,000 |
 | Guardian siphons | Guardians of the Rift → Runespan siphon | 5,400,000,000 |
-| Practised hands | every click also earns 5% of one second of building income | 250,000 |
+| Practised hands | every click also earns 3% of one second of building income | 250,000 |
 
 Building synergies cost 10× the target's base cost. "Practised hands" needs
 any one building; it counts building income before auto-clicks, and crits
@@ -187,8 +200,10 @@ missed), crits, maxed pouches, big spending, and full attunement.
 ## Persistence
 
 Per character via `setRSProfileConfiguration`, one pipe-delimited string
-(`STATE_KEY`), versioned (currently v5, which added the owned synergies as a
-bitmask; older saves load with defaults). Points
+(`STATE_KEY`), versioned (currently v6, which added the owned building
+upgrades as a bitmask; v5 added the synergies; older saves load with
+defaults). A save from before v6 is given the building upgrades its counts
+had already earned as free milestones, so its income doesn't drop. Points
 are stored as `double`. Autosave every ~10 s and on prestige/purchase.
 
 **No offline or logged-out progress.** The panel checks real game state each
@@ -206,12 +221,33 @@ the clicker saves and stops its timer.
 A **Reset progress** button (bottom of the tab) wipes clicker state for the
 current character after confirmation; achievements are kept.
 
+## Look
+
+The top of the tab is a stage for the rune (`RuneStage`): a glow behind it in
+the rune's colour that brightens on each click, floating "+N" numbers
+(bigger and orange on crits), crit embers, and on prestige a flash ring while
+the glow fades to the new rune's colour and the rune pops in. Golden runes
+(`GoldenRune`) appear on the stage beside the rune: a gilded copy of the
+current rune with a halo, a sparkle, and a ring showing the time left.
+
+Below it: active boosts counting down, points and rates (their font shrinks
+to fit the sidebar), and a bar to the next prestige (`PrestigeBar`) with the
+share done and a rough time left, from the last minute's income
+(`RateMeter`). The shop starts with the buildings you own as item icons with
+OSRS-style stack counts (`BuildingStrip`). Shop rows are dimmed while you
+can't afford them, with the cost in green or red, and building tooltips say
+what each produces, its share of your idle income and how long one takes to
+pay for itself. At the bottom a news ticker (`NewsTicker`) shows a headline
+from `clicker_news.txt` every 20 s; a line can be held back until a rune
+tier with a `tier|` prefix. It can be turned off in the config.
+
+The components take their sprites from the panel and need nothing else from
+RuneLite, so they can be drawn outside the client.
+
 ## Ideas / not done
 
-- Idle-only play is slow in the first few tiers: the 0.5/s Rune essence
-  miner is the only income until Pure essence miners are affordable. With the
-  current numbers, an idle-only player needs about 34 min for Mind and 1h50m
-  for Mind→Fire, against under 40 min at 1 click/s. Simulated (2026-12):
-  raising the Rune essence miner to 1.5/s cuts idle Mind→Fire to about 53 min
-  (idle first ascension 13h25m → 12h27m) while clicking players barely change
-  (1 click/s 11h19m → 11h13m, 3/s and 6/s within a minute). Not applied yet.
+- Idle-only play is slow in the first tiers: until the first miners pay off,
+  the only income is clicking. An idle-only player needs about an hour each
+  for Air and Mind, against 8 and 11 minutes at 1 click/s. Raising the Rune
+  essence miner's rate would help idle players without changing much for
+  clickers (an earlier test: 0.5/s → 1.5/s barely moved the clicking times).

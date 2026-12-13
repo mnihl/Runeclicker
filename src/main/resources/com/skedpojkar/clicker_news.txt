@@ -1,0 +1,48 @@
+# Runeclicker news ticker. One headline per line.
+# Start a line with a rune tier and a bar to hold it back until that tier:
+# 0 Air, 1 Mind, 2 Water, 3 Earth, 4 Fire, 5 Body, 6 Cosmic, 7 Chaos,
+# 8 Astral, 9 Nature, 10 Law, 11 Death, 12 Blood, 13 Soul, 14 Wrath.
+# Keep them short: the ticker shows two lines in the narrow sidebar.
+
+Local adventurer clicks a rune. Rune does not seem to mind.
+Aubury reports record demand for essence. "Who is buying all of this?"
+Lumbridge goblins form union, demand fair wages for being killed.
+Study finds 9 out of 10 air runes are mostly air.
+Varrock news: man in purple robes still selling essence teleports.
+Air altar visitors complain the ruins could use a coat of paint.
+Talisman sales surge. Nobody can explain the humming.
+Hans has been walking around the castle for decades. Hasn't clicked once.
+Crafting guild bans "just one more click" after brown apron shortage.
+Economists warn: rune prices "basically vibes".
+Wise Old Man denies stealing from bank. Bank denies being stolen from.
+"I'll stop at the next prestige," says adventurer, for the fourth time.
+1|Mind runes now 30% more mindful, according to their marketing team.
+1|Experts agree: mind runes are a good place to stop thinking about it.
+2|Water altar flooded again. Staff "not surprised".
+2|Rune essence miners start a podcast. It is about rocks.
+3|Earth runes declared "grounded" by local wizards.
+3|Abyssal leeches reportedly "just here for the vibes".
+4|Fire altar tour guide quits, cites "too many people running in circles".
+4|Abyss runners spotted. They did not stop to chat.
+5|Body runes: now with 100% more body. Ask your wizard if they are right for you.
+5|Wicked hood owners insist it is fashion, not a hat.
+6|Cosmic altar maze voted "least relaxing walk in Zanaris" for the tenth year.
+6|Fairy ring network experiences record traffic. Codes remain unmemorable.
+7|Chaos altar staff: "The chaos is intentional."
+7|Blood altar runners deny tracking dark essence across the carpet.
+8|Astral runes now available on the moon. Delivery times vary.
+8|Lunar diplomats ask everyone to please stop clicking so loudly.
+9|Nature runes: still the reason alchers wake up in the morning.
+9|Nature altar guardians report unusual numbers of people hugging trees.
+10|Law altar enforces strict "no weapons" policy. Clickers unaffected.
+10|Entrana monks puzzled by sudden arrival of 400 unarmed adventurers.
+10|Guardians of the Rift team reports the Great Guardian "seems tired".
+11|Death runes. Somebody has to make them.
+11|Death's office reminds adventurers that gravestones are not storage.
+12|Blood runes in high demand. Vampyres decline to comment.
+12|Arceuus librarians ask Runespan siphoners to keep it down.
+13|Soul altar visitors report feeling "kind of empty" afterwards.
+13|Runespan esswraiths form a support group.
+14|Wrath runes cause anger management classes to double in size.
+14|Wizard Finix has stopped asking questions about your clicking.
+14|Scholars confirm: there is no rune after wrath. Please go outside.

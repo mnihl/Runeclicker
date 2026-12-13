@@ -32,6 +32,13 @@ public interface SkedpojkarConfig extends Config
 	)
 	String partySection = "party";
 
+	@ConfigSection(
+		name = "Runeclicker",
+		description = "How the Runeclicker side-panel game looks",
+		position = 3
+	)
+	String clickerSection = "clicker";
+
 	@ConfigItem(
 		keyName = "chatMessagesEnabled",
 		name = "Show chat messages",
@@ -295,6 +302,30 @@ public interface SkedpojkarConfig extends Config
 		position = 0
 	)
 	default boolean shareClickerScore()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "clickerShortNumbers",
+		name = "Short number names",
+		description = "Show big Runeclicker numbers as \"1.234 billion\" instead of every digit",
+		section = clickerSection,
+		position = 0
+	)
+	default boolean clickerShortNumbers()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "clickerNews",
+		name = "News ticker",
+		description = "Show rune-flavoured news headlines at the bottom of the Runeclicker tab",
+		section = clickerSection,
+		position = 1
+	)
+	default boolean clickerNews()
 	{
 		return true;
 	}

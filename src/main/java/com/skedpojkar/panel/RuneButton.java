@@ -21,6 +21,8 @@ import javax.swing.Timer;
  */
 class RuneButton extends JComponent
 {
+	/** Height of the strip at the bottom where the rune's name is written. */
+	static final int LABEL_STRIP = 20;
 	private final int runeSize;
 	private final Runnable onClick;
 	private BufferedImage sprite;
@@ -106,6 +108,13 @@ class RuneButton extends JComponent
 		repaint();
 	}
 
+	/** Pops the rune in from small, for the prestige effect. */
+	void popIn()
+	{
+		scale = 0.3;
+		setTarget(hovered ? 1.1 : 1.0);
+	}
+
 	/** Stops the animation timer; call when the panel is discarded. */
 	void stop()
 	{
@@ -123,7 +132,7 @@ class RuneButton extends JComponent
 
 	private void stepAnim()
 	{
-		scale += (targetScale - scale) * 0.3; // ease toward target
+		scale += (targetScale - scale) * 0.25; // ease toward target
 		if (Math.abs(scale - targetScale) < 0.004)
 		{
 			scale = targetScale;
@@ -139,7 +148,7 @@ class RuneButton extends JComponent
 		Graphics2D g2 = (Graphics2D) g.create();
 		g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
-		int spriteArea = getHeight() - 20; // bottom strip reserved for the label
+		int spriteArea = getHeight() - LABEL_STRIP;
 		BufferedImage img = pressed && brightSprite != null ? brightSprite : sprite;
 		if (img != null && clickable)
 		{

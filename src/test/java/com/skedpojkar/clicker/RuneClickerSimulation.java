@@ -118,7 +118,7 @@ public class RuneClickerSimulation
 	static long tierSeconds(int tier, double cost, int clicksPerSecond)
 	{
 		RuneClickerGame game = new RuneClickerGame(new Random(1));
-		game.load(STATE_VERSION + "|" + tier + "|0.0|0|0|0|0|0.0|0|0|0|0|0|0|0|0");
+		game.load(STATE_VERSION + "|" + tier + "|0.0|0|0|0|0|0.0|0|0|0|0|0|0|0|0|0");
 		long elapsed = 0;
 		while (game.getPoints() < cost && elapsed < GIVE_UP_AFTER_SECONDS)
 		{
@@ -179,10 +179,12 @@ public class RuneClickerSimulation
 	}
 
 	// Purchase numbering for the shopper: upgrades first, then the next pouch,
-	// then the synergies
+	// then the synergies, then the building upgrades (building * 5 + k)
 	private static final int POUCH_CHOICE = UPGRADE_NAMES.length;
 	private static final int FIRST_SYNERGY_CHOICE = POUCH_CHOICE + 1;
-	private static final int CHOICE_COUNT = FIRST_SYNERGY_CHOICE + SYNERGY_NAMES.length;
+	private static final int FIRST_BUILDING_UPGRADE_CHOICE = FIRST_SYNERGY_CHOICE + SYNERGY_NAMES.length;
+	private static final int CHOICE_COUNT = FIRST_BUILDING_UPGRADE_CHOICE
+		+ UPGRADE_NAMES.length * BUILDING_UPGRADES_PER_BUILDING;
 
 	/**
 	 * Buys, repeatedly, the affordable purchase that pays for itself fastest —
@@ -247,9 +249,16 @@ public class RuneClickerSimulation
 		{
 			return game.hasAllPouches() ? Double.POSITIVE_INFINITY : game.nextPouchCost();
 		}
-		int synergy = choice - FIRST_SYNERGY_CHOICE;
-		return game.isSynergyOwned(synergy) || !game.isSynergyOffered(synergy)
-			? Double.POSITIVE_INFINITY : SYNERGY_COSTS[synergy];
+		if (choice < FIRST_BUILDING_UPGRADE_CHOICE)
+		{
+			int synergy = choice - FIRST_SYNERGY_CHOICE;
+			return game.isSynergyOwned(synergy) || !game.isSynergyOffered(synergy)
+				? Double.POSITIVE_INFINITY : SYNERGY_COSTS[synergy];
+		}
+		int building = (choice - FIRST_BUILDING_UPGRADE_CHOICE) / BUILDING_UPGRADES_PER_BUILDING;
+		int k = (choice - FIRST_BUILDING_UPGRADE_CHOICE) % BUILDING_UPGRADES_PER_BUILDING;
+		return game.isBuildingUpgradeOwned(building, k) || !game.isBuildingUpgradeOffered(building, k)
+			? Double.POSITIVE_INFINITY : buildingUpgradeCost(building, k);
 	}
 
 	private static void buy(RuneClickerGame game, int choice)
@@ -262,9 +271,14 @@ public class RuneClickerSimulation
 		{
 			game.buyPouch();
 		}
-		else
+		else if (choice < FIRST_BUILDING_UPGRADE_CHOICE)
 		{
 			game.buySynergy(choice - FIRST_SYNERGY_CHOICE);
+		}
+		else
+		{
+			int building = (choice - FIRST_BUILDING_UPGRADE_CHOICE) / BUILDING_UPGRADES_PER_BUILDING;
+			game.buyBuildingUpgrade(building, (choice - FIRST_BUILDING_UPGRADE_CHOICE) % BUILDING_UPGRADES_PER_BUILDING);
 		}
 	}
 

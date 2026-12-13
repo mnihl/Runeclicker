@@ -61,10 +61,13 @@ A sidebar button (orange spoon) opens a panel with tabs:
 
 - **Info** — what everything does, in-panel.
 - **Clicker** — runecrafting idle clicker: click the rune to craft (with crits
-  and catchable golden runes), buy RS-flavored upgrades (pouches, essence
-  miners, ZMI trips...), and prestige through the real rune tiers Air → Wrath,
-  each doubling *all* your income. Beyond Wrath, Ascend the Runespan to spend
-  points on permanent perks. Progress saves
+  and catchable golden runes), buy RS-flavored buildings and upgrades
+  (pouches, essence miners and their pickaxes, ZMI trips...), and prestige
+  through the real rune tiers Air → Wrath, each boosting your buildings ×1.5
+  and your clicks ×1.25. A first ascension takes roughly a day of logged-in
+  play. Beyond Wrath, Ascend the Runespan to spend points on permanent perks.
+  A glow in the rune's colour, floating numbers, a progress bar to the next
+  prestige and a news ticker of rune headlines dress it up. Progress saves
   per character; no offline gains (it only runs while you're logged in). See
   [RUNECLICKER_DESIGN.md](RUNECLICKER_DESIGN.md).
 - **TTT** — tic-tac-toe against a simple AI (win > block > center > random)
@@ -146,6 +149,10 @@ Logs are in `~/.runelite/logs/client.log`, under `com.skedpojkar`.
   clients in one party to confirm
 - Clan broadcast phrases are best-guess — verify against real broadcasts
 - Bank value uses GE prices, so untradeables count as 0
+- Runeclicker's look (glow, floating numbers, golden rune on the stage,
+  progress bar, building icons, news ticker) has only been rendered outside
+  the client, with stand-in sprites; check it with real item sprites, the
+  RuneLite theme and a scrollbar showing
 
 ### Architecture
 
@@ -162,7 +169,9 @@ src/main/java/com/skedpojkar/
 │   └── TollGate.java             # Al Kharid toll gate crossing check
 ├── clicker/
 │   ├── RuneClickerGame.java      # Runeclicker rules, numbers and save format (no UI)
-│   └── NumberText.java           # Formats Runeclicker's numbers as full-digit text
+│   ├── NumberText.java           # Runeclicker's numbers as text: full digits, short names, durations
+│   ├── RateMeter.java            # Income over the last minute, for the time-to-prestige guess
+│   └── NewsLines.java            # Reads the news ticker's headlines
 ├── achievements/
 │   ├── Achievement.java          # Enum of all achievements (ids, groups, descriptions)
 │   └── AchievementManager.java   # Plugin-wide unlock/count tracking, per character
@@ -181,10 +190,15 @@ src/main/java/com/skedpojkar/
     ├── SkedpojkarPanel.java      # The sidebar panel (tab container)
     ├── *Panel.java               # One class per tab, plain Java Swing
     ├── RuneButton.java           # Runeclicker's animated rune
-    └── CritFirePane.java         # Runeclicker's crit fire effect
+    ├── RuneStage.java            # The rune's stage: glow, floating numbers, embers, prestige flash
+    ├── GoldenRune.java           # The catchable golden rune
+    ├── PrestigeBar.java          # Progress bar to the next prestige
+    ├── BuildingStrip.java        # Owned buildings as icons with counts
+    └── NewsTicker.java           # Runeclicker's news headlines
 
 src/main/resources/com/skedpojkar/
 ├── facts.txt                     # The Facts tab's pool, one fact per line
+├── clicker_news.txt              # Runeclicker headlines; "tier|" holds one back until that rune
 └── sound/*.wav                   # Bundled sounds (mono, 22.05 kHz, 16-bit PCM)
 ```
 

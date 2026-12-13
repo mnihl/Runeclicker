@@ -83,18 +83,20 @@ public class RuneClickerGameTest
 	@Test
 	public void prestigeCostsFollowTheDesignDoc()
 	{
-		assertEquals(2_107, game.prestigeCost(), EXACT); // Air -> Mind: level 14
+		assertEquals(xpForLevel(PRESTIGE_LEVELS[0]), game.prestigeCost(), EXACT); // Air -> Mind: no tier factor yet
 		for (int i = 0; i < 4; i++)
 		{
 			prestigeOnce();
 		}
-		assertEquals(15_747_072, game.prestigeCost(), EXACT); // Fire -> Body: level 45 x 4^4
+		// Fire -> Body: Fire's level x 3^4
+		assertEquals(Math.floor(xpForLevel(PRESTIGE_LEVELS[4]) * Math.pow(PRESTIGE_TIER_FACTOR, 4)),
+			game.prestigeCost(), EXACT);
 		for (int i = 4; i < MAX_TIER; i++)
 		{
 			prestigeOnce();
 		}
-		// Wrath -> Ascend: the last level in the table x 4^14
-		assertEquals(Math.floor(xpForLevel(PRESTIGE_LEVELS[MAX_TIER]) * Math.pow(4, MAX_TIER)),
+		// Wrath -> Ascend: the last level in the table x 3^14
+		assertEquals(Math.floor(xpForLevel(PRESTIGE_LEVELS[MAX_TIER]) * Math.pow(PRESTIGE_TIER_FACTOR, MAX_TIER)),
 			game.prestigeCost(), EXACT);
 	}
 
@@ -108,7 +110,7 @@ public class RuneClickerGameTest
 	public void ascensionCostsOutpaceAttunement()
 	{
 		// Otherwise each ascension makes the next run easier than the last
-		assertTrue(ASCENSION_COST_FACTOR > 3);
+		assertTrue(ASCENSION_COST_FACTOR > ATTUNEMENT_MULTIPLIER);
 	}
 
 	@Test
@@ -226,10 +228,30 @@ public class RuneClickerGameTest
 		// (1 + 2 talismans) x 2^1 pouch
 		assertEquals(6, game.pointsPerClick(NOW), EXACT);
 
-		// One prestige doubles it (and resets the talismans and pouch)
+		// One prestige multiplies it by 1.25 (and resets the talismans and pouch)
 		game.gainPoints(game.prestigeCost());
 		game.prestige();
-		assertEquals(2, game.pointsPerClick(NOW), EXACT);
+		assertEquals(CLICK_TIER_BASE, game.pointsPerClick(NOW), EXACT);
+	}
+
+	@Test
+	public void eachTierMultipliesBuildingsMoreThanClicks()
+	{
+		for (int i = 0; i < 2; i++)
+		{
+			prestigeOnce();
+		}
+		game.gainPoints(1e9);
+		game.buyUpgrade(5, false); // one wicked hood: 150/s
+		assertEquals(150 * 1.5 * 1.5, game.pointsPerSecondExpected(NOW), EXACT);
+		assertEquals(1.25 * 1.25, game.pointsPerClick(NOW), EXACT);
+
+		// By Wrath clicks have fallen far behind
+		for (int i = 2; i < MAX_TIER; i++)
+		{
+			prestigeOnce();
+		}
+		assertTrue(game.tierMultiplier() > 10 * game.clickTierMultiplier());
 	}
 
 	@Test
@@ -355,37 +377,116 @@ public class RuneClickerGameTest
 	}
 
 	@Test
-	public void milestonesDoubleABuildingAtTen25FiftyAndAHundred()
+	public void everyBuildingHasFiveUpgrades()
 	{
-		assertEquals(1, milestoneMultiplier(0));
-		assertEquals(1, milestoneMultiplier(9));
-		assertEquals(2, milestoneMultiplier(10));
-		assertEquals(2, milestoneMultiplier(24));
-		assertEquals(4, milestoneMultiplier(25));
-		assertEquals(8, milestoneMultiplier(50));
-		assertEquals(16, milestoneMultiplier(100));
-		assertEquals(16, milestoneMultiplier(500));
-
-		assertEquals(10, nextMilestone(0));
-		assertEquals(25, nextMilestone(10));
-		assertEquals(100, nextMilestone(99));
-		assertEquals(-1, nextMilestone(100));
+		assertEquals(UPGRADE_NAMES.length, BUILDING_UPGRADE_NAMES.length);
+		assertEquals(0, BUILDING_UPGRADE_NAMES[0].length);
+		for (int b = 1; b < UPGRADE_NAMES.length; b++)
+		{
+			assertEquals(UPGRADE_NAMES[b], BUILDING_UPGRADES_PER_BUILDING, BUILDING_UPGRADE_NAMES[b].length);
+		}
+		assertEquals(BUILDING_UPGRADES_PER_BUILDING, BUILDING_UPGRADE_COST_FACTORS.length);
+		// They all fit the save's bitmask
+		assertTrue(UPGRADE_NAMES.length * BUILDING_UPGRADES_PER_BUILDING <= 64);
 	}
 
 	@Test
-	public void theTenthBuildingDoublesThatBuildingOnly()
+	public void aBuildingUpgradeIsOfferedOnceEnoughAreOwned()
+	{
+		game.gainPoints(1e9);
+		assertFalse("none owned yet", game.isBuildingUpgradeOffered(1, 0));
+		game.buyUpgrade(1, false);
+		assertTrue(game.isBuildingUpgradeOffered(1, 0));
+		assertFalse("needs 10 owned", game.isBuildingUpgradeOffered(1, 1));
+		assertFalse(game.buyBuildingUpgrade(1, 1));
+
+		game.buyUpgrade(1, true); // 11 owned
+		assertTrue(game.isBuildingUpgradeOffered(1, 1));
+		assertFalse("talismans have none", game.isBuildingUpgradeOffered(0, 0));
+	}
+
+	@Test
+	public void aBuildingUpgradeDoublesThatBuildingOnly()
 	{
 		game.gainPoints(1e9);
 		game.buyUpgrade(2, false); // one pure essence miner: 2/s
-		for (int i = 0; i < 9; i++)
+		for (int i = 0; i < 10; i++)
 		{
 			game.buyUpgrade(1, false);
 		}
-		assertEquals(9 * 0.5 + 2, game.pointsPerSecondExpected(NOW), EXACT);
+		assertEquals(10 * 0.5 + 2, game.pointsPerSecondExpected(NOW), EXACT);
 
-		game.buyUpgrade(1, false); // the 10th rune essence miner
-		assertEquals(10 * 0.5 * 2 + 2, game.pointsPerSecondExpected(NOW), EXACT);
-		assertEquals(10 * 0.5 * 2 + 2, game.tick(NOW), EXACT);
+		double before = game.getPoints();
+		assertTrue(game.buyBuildingUpgrade(1, 0));
+		assertEquals(before - UPGRADE_BASE_COSTS[1] * BUILDING_UPGRADE_COST_FACTORS[0], game.getPoints(), EXACT);
+		assertTrue(game.buyBuildingUpgrade(1, 1));
+
+		assertEquals(10 * 0.5 * 4 + 2, game.pointsPerSecondExpected(NOW), EXACT);
+		assertEquals(10 * 0.5 * 4 + 2, game.tick(NOW), EXACT);
+		assertEquals(2, game.ownedBuildingUpgrades(1));
+		assertEquals(0, game.ownedBuildingUpgrades(2));
+		assertFalse("one-off", game.buyBuildingUpgrade(1, 0));
+	}
+
+	@Test
+	public void aBuildingUpgradeNeedsEnoughPoints()
+	{
+		game.gainPoints(UPGRADE_BASE_COSTS[1] + buildingUpgradeCost(1, 0) - 1);
+		game.buyUpgrade(1, false);
+		assertFalse(game.buyBuildingUpgrade(1, 0));
+		assertFalse(game.isBuildingUpgradeOwned(1, 0));
+	}
+
+	@Test
+	public void prestigeRemovesBuildingUpgrades()
+	{
+		game.gainPoints(1e9);
+		game.buyUpgrade(1, false);
+		assertTrue(game.buyBuildingUpgrade(1, 0));
+		prestigeOnce();
+		assertFalse(game.isBuildingUpgradeOwned(1, 0));
+		assertEquals(0, game.ownedBuildingUpgradeCount());
+	}
+
+	@Test
+	public void buildingUpgradesSurviveASaveAndLoad()
+	{
+		for (int i = 0; i < MAX_TIER; i++)
+		{
+			prestigeOnce();
+		}
+		game.gainPoints(1e15);
+		game.buyUpgrade(9, false);
+		game.buyUpgrade(3, false);
+		assertTrue(game.buyBuildingUpgrade(9, 0)); // the highest bit in use
+		assertTrue(game.buyBuildingUpgrade(3, 0));
+
+		RuneClickerGame loaded = new RuneClickerGame(new FixedRandom());
+		assertTrue(loaded.load(game.serialize()));
+
+		assertTrue(loaded.isBuildingUpgradeOwned(9, 0));
+		assertTrue(loaded.isBuildingUpgradeOwned(3, 0));
+		assertFalse(loaded.isBuildingUpgradeOwned(9, 1));
+		assertEquals(game.serialize(), loaded.serialize());
+	}
+
+	@Test
+	public void version5SavesKeepTheirMilestoneDoublings()
+	{
+		// v5 doubled a building for free at 10 / 25 / 50 / 100 owned. Loading
+		// one grants the matching upgrades so income doesn't drop.
+		assertTrue(game.load("5|2|500.0|0|0|0|0,9,10,25,100,0,0,0,0,0|900.0|5|2|0|0,0,0,0,0|0|0|0|3"));
+		assertEquals(500.0, game.getPoints(), EXACT);
+		assertTrue(game.isSynergyOwned(0));
+		assertTrue(game.isSynergyOwned(1));
+		assertEquals(0, game.ownedBuildingUpgrades(1)); // 9 owned
+		assertEquals(1, game.ownedBuildingUpgrades(2)); // 10
+		assertEquals(2, game.ownedBuildingUpgrades(3)); // 25
+		assertEquals(4, game.ownedBuildingUpgrades(4)); // 100
+		assertFalse("the new 1-owned upgrade is not free", game.isBuildingUpgradeOwned(2, 0));
+		assertTrue(game.isBuildingUpgradeOwned(4, 4));
+		// Pure essence miners still earn what they did: 10 x 2/s x2
+		assertEquals(40, game.buildingOutput(2), EXACT);
 	}
 
 	@Test
@@ -472,7 +573,7 @@ public class RuneClickerGameTest
 		assertFalse(game.isDaeyaltOwned());
 		assertFalse(game.isDaeyaltActive(NOW));
 		assertEquals("lifetime points survive", lifetime, game.getLifetimePoints(), EXACT);
-		assertEquals(2, game.globalMultiplier(NOW), EXACT);
+		assertEquals(TIER_INCOME_BASE, game.globalMultiplier(NOW), EXACT);
 	}
 
 	@Test
