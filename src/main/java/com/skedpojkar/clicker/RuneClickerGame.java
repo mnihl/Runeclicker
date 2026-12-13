@@ -129,6 +129,39 @@ public class RuneClickerGame
 	public static final int FRENZY_SECONDS = 30;
 	public static final int FRENZY_MULTIPLIER = 7;
 
+	// Dark runes: some appearances are a dark rune instead of a golden one.
+	// Clicking one is a gamble; leaving it alone is safe.
+	public static final double DARK_CHANCE = 0.2;
+	public static final double DARK_JACKPOT_CHANCE = 0.45;
+	public static final double DARK_WRATH_CHANCE = 0.15; // the rest is a drain
+	public static final double DARK_JACKPOT_FACTOR = 2; // x a golden jackpot
+	public static final int WRATH_FRENZY_SECONDS = 15;
+	public static final int WRATH_FRENZY_MULTIPLIER = 15;
+	public static final int DRAIN_SECONDS = 30;
+	public static final double DRAIN_MULTIPLIER = 0.5;
+
+	/** What a dark rune did when clicked. */
+	public enum DarkOutcome
+	{
+		JACKPOT, WRATH_FRENZY, DRAIN
+	}
+
+	/** One click on a dark rune: what happened, and the points gained (jackpot only). */
+	public static final class DarkCatch
+	{
+		public final DarkOutcome outcome;
+		public final double gained;
+
+		DarkCatch(DarkOutcome outcome, double gained)
+		{
+			this.outcome = outcome;
+			this.gained = gained;
+		}
+	}
+
+	// Every Runeclicker achievement unlocked adds this much to all income
+	public static final double ACHIEVEMENT_BONUS_PERCENT = 1;
+
 	// Runespan perks, bought with points earned by ascending (1 each).
 	// AUTO_CLICK and ATTUNEMENT are repeatable; the rest are one-offs.
 	public static final int PERK_AUTO_CLICK = 0;
@@ -136,17 +169,28 @@ public class RuneClickerGame
 	public static final int PERK_PERFECT_ZMI = 2;
 	public static final int PERK_GOLDEN_MAGNET = 3;
 	public static final int PERK_ATTUNEMENT = 4;
+	public static final int PERK_GUILD_RECORDS = 5;
+	public static final int PERK_HEAD_START = 6;
+	// Saved as a list of counts in this order: only ever add to the end
 	public static final String[] PERK_NAMES = {
 		"Wizard Finix's help", "Pouch keeper", "Perfect Ourania", "Golden magnetism", "Runespan attunement",
+		"Guild records", "Head start",
 	};
 	public static final String[] PERK_DESCRIPTIONS = {
 		"Auto-clicks the rune once per second per level (full click value).",
 		"Pouches survive prestige.",
 		"ZMI altar trips never fail.",
-		"Golden runes appear twice as often.",
+		"Golden and dark runes appear twice as often.",
 		"All income x3, permanently. Stacks.",
+		"Each building's first two upgrades survive prestige (not ascension).",
+		"Every rune tier starts with 10 of each of the first five buildings.",
 	};
-	public static final boolean[] PERK_REPEATABLE = {true, false, false, false, true};
+	public static final boolean[] PERK_REPEATABLE = {true, false, false, false, true, false, false};
+	// Guild records keeps building upgrades below this index; Head start gives
+	// HEAD_START_COUNT of each building from 1 up to HEAD_START_BUILDINGS
+	public static final int GUILD_RECORDS_UPGRADES = 2;
+	public static final int HEAD_START_BUILDINGS = 5;
+	public static final int HEAD_START_COUNT = 10;
 
 	// Prestige cost for a tier = the real OSRS experience for that tier's level
 	// below, times PRESTIGE_TIER_FACTOR^tier. Income grows every prestige while
@@ -214,6 +258,10 @@ public class RuneClickerGame
 	private long daeyaltBoostEndMs;
 	private long daeyaltCooldownEndMs;
 	private long frenzyEndMs;
+	private int frenzyMultiplier = FRENZY_MULTIPLIER;
+	private long drainEndMs;
+	// Not persisted: the panel sets it from the achievements it finds unlocked
+	private int achievementBonusCount;
 
 	public RuneClickerGame(Random random)
 	{
@@ -251,20 +299,36 @@ public class RuneClickerGame
 
 	/**
 	 * Applies to ALL income, clicks and idle alike: x3 per Runespan attunement
-	 * perk, x2 during Daeyalt, x7 during a golden frenzy.
+	 * perk, +1% per Runeclicker achievement, x2 during Daeyalt, x7 during a
+	 * golden frenzy (x15 during a wrath frenzy), x0.5 while drained.
 	 */
 	public double boostMultiplier(long nowMs)
 	{
-		double mult = Math.pow(ATTUNEMENT_MULTIPLIER, perkCounts[PERK_ATTUNEMENT]);
+		double mult = Math.pow(ATTUNEMENT_MULTIPLIER, perkCounts[PERK_ATTUNEMENT]) * achievementMultiplier();
 		if (isDaeyaltActive(nowMs))
 		{
 			mult *= 2;
 		}
 		if (isFrenzyActive(nowMs))
 		{
-			mult *= FRENZY_MULTIPLIER;
+			mult *= frenzyMultiplier;
+		}
+		if (isDrainActive(nowMs))
+		{
+			mult *= DRAIN_MULTIPLIER;
 		}
 		return mult;
+	}
+
+	/** How many Runeclicker achievements are unlocked; each adds 1% to all income. */
+	public void setAchievementBonusCount(int count)
+	{
+		achievementBonusCount = Math.max(0, count);
+	}
+
+	public double achievementMultiplier()
+	{
+		return 1 + achievementBonusCount * ACHIEVEMENT_BONUS_PERCENT / 100;
 	}
 
 	/** Everything building income is multiplied by: the tier's multiplier and the boosts. */
@@ -605,6 +669,11 @@ public class RuneClickerGame
 		return nowMs < frenzyEndMs;
 	}
 
+	public boolean isDrainActive(long nowMs)
+	{
+		return nowMs < drainEndMs;
+	}
+
 	// ---- Golden runes ----
 
 	/** Seconds until the next golden rune should appear (a fresh random roll each call). */
@@ -632,14 +701,50 @@ public class RuneClickerGame
 		goldenCaught++;
 		if (random.nextBoolean())
 		{
-			// Jackpot: a solid chunk relative to your economy
-			double jackpot = Math.max(pointsPerClick(nowMs) * 50, pointsPerSecondExpected(nowMs) * 300);
-			jackpot = Math.max(jackpot, 500); // floor for early game
+			double jackpot = goldenJackpot(nowMs);
 			gainPoints(jackpot);
 			return jackpot;
 		}
 		frenzyEndMs = nowMs + FRENZY_SECONDS * 1000L;
+		frenzyMultiplier = FRENZY_MULTIPLIER;
 		return 0;
+	}
+
+	/** Rolls whether the next rune to appear is dark instead of golden. */
+	public boolean rollDarkRune()
+	{
+		return random.nextDouble() < DARK_CHANCE;
+	}
+
+	/**
+	 * Clicks a dark rune: 45% a jackpot twice a golden one, 15% a x15 wrath
+	 * frenzy for 15 s, 40% all income halved for 30 s. Not counted as a
+	 * golden rune.
+	 */
+	public DarkCatch catchDark(long nowMs)
+	{
+		double roll = random.nextDouble();
+		if (roll < DARK_JACKPOT_CHANCE)
+		{
+			double jackpot = goldenJackpot(nowMs) * DARK_JACKPOT_FACTOR;
+			gainPoints(jackpot);
+			return new DarkCatch(DarkOutcome.JACKPOT, jackpot);
+		}
+		if (roll < DARK_JACKPOT_CHANCE + DARK_WRATH_CHANCE)
+		{
+			frenzyEndMs = nowMs + WRATH_FRENZY_SECONDS * 1000L;
+			frenzyMultiplier = WRATH_FRENZY_MULTIPLIER;
+			return new DarkCatch(DarkOutcome.WRATH_FRENZY, 0);
+		}
+		drainEndMs = nowMs + DRAIN_SECONDS * 1000L;
+		return new DarkCatch(DarkOutcome.DRAIN, 0);
+	}
+
+	/** A golden jackpot: a solid chunk relative to your economy, at least 500. */
+	private double goldenJackpot(long nowMs)
+	{
+		double jackpot = Math.max(pointsPerClick(nowMs) * 50, pointsPerSecondExpected(nowMs) * 300);
+		return Math.max(jackpot, 500); // floor for early game
 	}
 
 	// ---- Prestige and ascension ----
@@ -650,8 +755,33 @@ public class RuneClickerGame
 	 */
 	public double prestigeCost()
 	{
+		return prestigeCost(tier, ascensions);
+	}
+
+	/** The prestige cost at any tier and ascension count. */
+	public static double prestigeCost(int tier, int ascensions)
+	{
 		return Math.floor(xpForLevel(PRESTIGE_LEVELS[tier]) * Math.pow(PRESTIGE_TIER_FACTOR, tier)
 			* Math.pow(ASCENSION_COST_FACTOR, ascensions));
+	}
+
+	/** What the next prestige after this one will cost (for ascension: Air's cost in the next run). */
+	public double prestigeCostAfterNext()
+	{
+		return isAscensionNext() ? prestigeCost(0, ascensions + 1) : prestigeCost(tier + 1, ascensions);
+	}
+
+	/** The building that first appears in the shop at this rune tier, or -1. */
+	public static int upgradeUnlockingAt(int tier)
+	{
+		for (int i = 0; i < UPGRADE_NAMES.length; i++)
+		{
+			if (UPGRADE_UNLOCK_TIERS[i] == tier && tier > 0)
+			{
+				return i;
+			}
+		}
+		return -1;
 	}
 
 	/** Total OSRS experience required to reach the given level. */
@@ -694,7 +824,7 @@ public class RuneClickerGame
 		points = 0;
 		Arrays.fill(upgradeCounts, 0);
 		Arrays.fill(synergyOwned, false);
-		buildingUpgradeMask = 0;
+		buildingUpgradeMask = perkCounts[PERK_GUILD_RECORDS] > 0 && !ascend ? guildRecordsMask() : 0;
 		if (!keepPouches || ascend)
 		{
 			pouchLevel = 0;
@@ -703,6 +833,7 @@ public class RuneClickerGame
 		daeyaltBoostEndMs = 0;
 		daeyaltCooldownEndMs = 0;
 		frenzyEndMs = 0;
+		drainEndMs = 0;
 		totalPrestiges++;
 		if (ascend)
 		{
@@ -713,7 +844,28 @@ public class RuneClickerGame
 		{
 			tier++;
 		}
+		if (perkCounts[PERK_HEAD_START] > 0)
+		{
+			for (int b = 1; b <= HEAD_START_BUILDINGS; b++)
+			{
+				upgradeCounts[b] = HEAD_START_COUNT;
+			}
+		}
 		return true;
+	}
+
+	/** The owned building upgrades that Guild records keeps: each building's first two. */
+	private long guildRecordsMask()
+	{
+		long keep = 0;
+		for (int b = 1; b < UPGRADE_NAMES.length; b++)
+		{
+			for (int k = 0; k < GUILD_RECORDS_UPGRADES; k++)
+			{
+				keep |= 1L << buildingUpgradeBit(b, k);
+			}
+		}
+		return buildingUpgradeMask & keep;
 	}
 
 	public int unspentRunespanPoints()
@@ -767,6 +919,7 @@ public class RuneClickerGame
 		daeyaltBoostEndMs = 0;
 		daeyaltCooldownEndMs = 0;
 		frenzyEndMs = 0;
+		drainEndMs = 0;
 		Arrays.fill(upgradeCounts, 0);
 		Arrays.fill(perkCounts, 0);
 		Arrays.fill(synergyOwned, false);
@@ -781,6 +934,9 @@ public class RuneClickerGame
 		c.daeyaltBoostEndMs = daeyaltBoostEndMs;
 		c.daeyaltCooldownEndMs = daeyaltCooldownEndMs;
 		c.frenzyEndMs = frenzyEndMs;
+		c.frenzyMultiplier = frenzyMultiplier;
+		c.drainEndMs = drainEndMs;
+		c.achievementBonusCount = achievementBonusCount;
 		return c;
 	}
 

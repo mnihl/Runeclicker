@@ -23,8 +23,8 @@ import javax.swing.Timer;
  * The stage Runeclicker's rune sits on. Behind the rune it paints a glow in
  * the current rune's colour (brighter for a moment after each click, and
  * crossfading with a flash ring on prestige). Over it, it paints floating
- * "+N" numbers and crit embers, and it hosts the golden rune when one shows
- * up at a random spot.
+ * "+N" numbers and crit embers in the rune's colour, and it hosts the golden
+ * (or dark) rune when one shows up.
  *
  * It needs nothing from RuneLite: sprites are handed in, so it can be drawn
  * outside the client for previews. One timer animates everything and only
@@ -51,11 +51,6 @@ class RuneStage extends JPanel
 		new Color(210, 40, 95),   // Wrath
 	};
 
-	private static final Color[] EMBER_COLORS = {
-		new Color(255, 69, 0), new Color(255, 140, 0),
-		new Color(255, 200, 60), new Color(255, 90, 40),
-		new Color(220, 50, 30),
-	};
 	private static final int MORPH_MS = 800;
 	private static final int MAX_FLOATERS = 24;
 	static final int STAGE_WIDTH = 200;
@@ -86,6 +81,7 @@ class RuneStage extends JPanel
 	private final Random random;
 	// x, y, xVelocity, yVelocity, colorIndex, life (1.0 -> 0), isIcon (0/1)
 	private final List<double[]> embers = new ArrayList<>();
+	private Color[] emberColors = emberPalette(TIER_COLORS[0]);
 	private final List<Floater> floaters = new ArrayList<>();
 	private final Timer animator = new Timer(30, e -> step());
 	private Image emberIcon;
@@ -172,21 +168,23 @@ class RuneStage extends JPanel
 		animate();
 	}
 
-	/** The sprite for some of the crit embers (a small fire rune). */
-	void setEmberIcon(Image icon)
-	{
-		emberIcon = icon;
-	}
-
-	/** The current rune's sprite: the golden rune is a gilded copy of it. */
+	/** The current rune's sprite: the golden and dark runes are tinted copies, and some crit embers are tiny copies. */
 	void setRuneSprite(java.awt.image.BufferedImage sprite)
 	{
 		golden.setSprite(sprite);
+		emberIcon = sprite;
 	}
 
-	/** Sends up a burst of embers from the rune (crits). */
+	/** Five shades of the rune's colour for crit embers. */
+	private static Color[] emberPalette(Color c)
+	{
+		return new Color[]{c, c.brighter(), mix(c, Color.WHITE, 0.45), mix(c, Color.BLACK, 0.3), mix(c, new Color(255, 200, 60), 0.3)};
+	}
+
+	/** Sends up a burst of embers from the rune (crits), in the rune's colour. */
 	void burst()
 	{
+		emberColors = emberPalette(glowColor);
 		double[] c = runeCenter();
 		for (int i = 0; i < 24; i++)
 		{
@@ -196,7 +194,7 @@ class RuneStage extends JPanel
 				c[1] + 10 + random.nextDouble() * 15,    // start near its base
 				(random.nextDouble() - 0.5) * 1.6,       // slight sideways drift
 				-(1.5 + random.nextDouble() * 2.5),      // rising
-				random.nextInt(EMBER_COLORS.length),
+				random.nextInt(5),
 				0.8 + random.nextDouble() * 0.4,
 				icon ? 1 : 0,
 			});
@@ -205,11 +203,12 @@ class RuneStage extends JPanel
 	}
 
 	/**
-	 * Shows the golden rune for {@code visibleMs} at a random spot to the left
-	 * or right of the rune, where it can't hide behind it.
+	 * Shows the golden (or dark) rune for {@code visibleMs} at a random spot to
+	 * the left or right of the rune, where it can't hide behind it.
 	 */
-	void showGolden(long visibleMs)
+	void showGolden(long visibleMs, boolean dark)
 	{
+		golden.setDark(dark);
 		double[] c = runeCenter();
 		int clear = 44; // half the rune at full hover size, plus a little
 		int leftRoom = (int) c[0] - clear - GoldenRune.SIZE;
@@ -369,7 +368,7 @@ class RuneStage extends JPanel
 			}
 			else
 			{
-				g2.setColor(EMBER_COLORS[(int) p[4]]);
+				g2.setColor(emberColors[(int) p[4]]);
 				int size = 2 + (int) (p[5] * 4);
 				g2.fillOval((int) p[0], (int) p[1], size, size);
 			}

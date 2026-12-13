@@ -537,6 +537,84 @@ public class RuneClickerGameTest
 		assertEquals((GOLDEN_MIN_WAIT_S + 100) / 2, game.nextGoldenWaitSeconds());
 	}
 
+	// ---- Dark runes ----
+
+	@Test
+	public void aDarkRuneIsRolledOneTimeInFive()
+	{
+		random.nextDouble = DARK_CHANCE - 0.01;
+		assertTrue(game.rollDarkRune());
+		random.nextDouble = DARK_CHANCE;
+		assertFalse(game.rollDarkRune());
+	}
+
+	@Test
+	public void aDarkJackpotIsTwiceAGoldenOne()
+	{
+		random.nextDouble = 0.0;
+		RuneClickerGame.DarkCatch caught = game.catchDark(NOW);
+		assertEquals(DarkOutcome.JACKPOT, caught.outcome);
+		assertEquals(500 * DARK_JACKPOT_FACTOR, caught.gained, EXACT);
+		assertEquals(500 * DARK_JACKPOT_FACTOR, game.getPoints(), EXACT);
+		assertEquals("not a golden rune", 0, game.getGoldenCaught());
+	}
+
+	@Test
+	public void aDarkRuneCanStartAWrathFrenzy()
+	{
+		random.nextDouble = DARK_JACKPOT_CHANCE + 0.01;
+		assertEquals(DarkOutcome.WRATH_FRENZY, game.catchDark(NOW).outcome);
+		assertEquals(WRATH_FRENZY_MULTIPLIER, game.globalMultiplier(NOW), EXACT);
+		assertEquals(1, game.globalMultiplier(NOW + WRATH_FRENZY_SECONDS * 1000L), EXACT);
+
+		// A golden frenzy afterwards is the usual x7 again
+		random.nextBoolean = false;
+		game.catchGolden(NOW);
+		assertEquals(FRENZY_MULTIPLIER, game.globalMultiplier(NOW), EXACT);
+	}
+
+	@Test
+	public void aDarkRuneCanDrainIncome()
+	{
+		random.nextDouble = 0.99;
+		assertEquals(DarkOutcome.DRAIN, game.catchDark(NOW).outcome);
+		assertTrue(game.isDrainActive(NOW));
+		assertEquals(DRAIN_MULTIPLIER, game.globalMultiplier(NOW), EXACT);
+		assertEquals(DRAIN_MULTIPLIER, game.pointsPerClick(NOW), EXACT);
+		assertEquals(1, game.globalMultiplier(NOW + DRAIN_SECONDS * 1000L), EXACT);
+	}
+
+	@Test
+	public void prestigeEndsADrain()
+	{
+		random.nextDouble = 0.99;
+		game.catchDark(NOW);
+		prestigeOnce();
+		assertFalse(game.isDrainActive(NOW));
+	}
+
+	// ---- Achievement bonus ----
+
+	@Test
+	public void eachAchievementAddsOnePercent()
+	{
+		game.setAchievementBonusCount(10);
+		assertEquals(1.10, game.globalMultiplier(NOW), 1e-9);
+		assertEquals(1.10, game.pointsPerClick(NOW), 1e-9);
+		game.gainPoints(1e9);
+		game.buyUpgrade(5, false); // one wicked hood: 150/s
+		assertEquals(150 * 1.10, game.tick(NOW), 1e-9);
+	}
+
+	@Test
+	public void theAchievementBonusIsNotSaved()
+	{
+		game.setAchievementBonusCount(10);
+		String withBonus = game.serialize();
+		game.setAchievementBonusCount(0);
+		assertEquals(withBonus, game.serialize());
+	}
+
 	// ---- Prestige and ascension ----
 
 	@Test
@@ -637,6 +715,80 @@ public class RuneClickerGameTest
 		}
 		assertEquals(2, game.getAscensions());
 		assertEquals(0, game.getPouchLevel());
+	}
+
+	@Test
+	public void guildRecordsKeepTheFirstTwoBuildingUpgradesOnPrestige()
+	{
+		ascendOnce();
+		assertTrue(game.buyPerk(PERK_GUILD_RECORDS));
+		game.gainPoints(1e12);
+		game.buyMaxUpgrade(1);
+		for (int k = 0; k < 4; k++)
+		{
+			assertTrue(game.buyBuildingUpgrade(1, k));
+		}
+
+		prestigeOnce();
+
+		assertTrue(game.isBuildingUpgradeOwned(1, 0));
+		assertTrue(game.isBuildingUpgradeOwned(1, 1));
+		assertFalse(game.isBuildingUpgradeOwned(1, 2));
+		assertFalse(game.isBuildingUpgradeOwned(1, 3));
+
+		// But not on ascension
+		for (int i = game.getTier(); i <= MAX_TIER; i++)
+		{
+			prestigeOnce();
+		}
+		assertEquals(0, game.ownedBuildingUpgradeCount());
+	}
+
+	@Test
+	public void headStartGivesTenOfTheFirstFiveBuildingsEveryTier()
+	{
+		ascendOnce();
+		assertTrue(game.buyPerk(PERK_HEAD_START));
+		prestigeOnce();
+		for (int b = 1; b <= HEAD_START_BUILDINGS; b++)
+		{
+			assertEquals(UPGRADE_NAMES[b], HEAD_START_COUNT, game.getUpgradeCount(b));
+		}
+		assertEquals(0, game.getUpgradeCount(0));
+		assertEquals(0, game.getUpgradeCount(HEAD_START_BUILDINGS + 1));
+		assertEquals(0, game.getPoints(), EXACT);
+	}
+
+	@Test
+	public void version6SavesHaveTheNewPerksUnowned()
+	{
+		// v6 saved five perk counts; the two added since default to 0
+		assertTrue(game.load("6|2|500.0|3|0|0|0,0,0,0,0,0,0,0,0,0|900.0|5|2|0|1,0,0,0,2|0|0|0|0|0"));
+		assertEquals(2, game.getPerkCount(PERK_ATTUNEMENT));
+		assertEquals(0, game.getPerkCount(PERK_GUILD_RECORDS));
+		assertEquals(0, game.getPerkCount(PERK_HEAD_START));
+		assertEquals(0, game.unspentRunespanPoints());
+	}
+
+	@Test
+	public void everyPerkHasADescriptionAndRepeatability()
+	{
+		assertEquals(PERK_NAMES.length, PERK_DESCRIPTIONS.length);
+		assertEquals(PERK_NAMES.length, PERK_REPEATABLE.length);
+	}
+
+	@Test
+	public void thePrestigePreviewKnowsTheNextCostAndUnlock()
+	{
+		assertEquals(prestigeCost(1, 0), game.prestigeCostAfterNext(), EXACT);
+		assertEquals(6, upgradeUnlockingAt(4)); // the Abyss runner arrives at Fire
+		assertEquals(-1, upgradeUnlockingAt(5));
+		assertEquals(-1, upgradeUnlockingAt(0));
+		for (int i = 0; i < MAX_TIER; i++)
+		{
+			prestigeOnce();
+		}
+		assertEquals("ascension: Air of the next run", prestigeCost(0, 1), game.prestigeCostAfterNext(), EXACT);
 	}
 
 	@Test

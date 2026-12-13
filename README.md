@@ -66,8 +66,9 @@ A sidebar button (orange spoon) opens a panel with tabs:
   through the real rune tiers Air → Wrath, each boosting your buildings ×1.5
   and your clicks ×1.25. A first ascension takes roughly a day of logged-in
   play. Beyond Wrath, Ascend the Runespan to spend points on permanent perks.
+  Dark runes are a gamble, and each Runeclicker achievement adds 1% income.
   A glow in the rune's colour, floating numbers, a progress bar to the next
-  prestige and a news ticker of rune headlines dress it up. Progress saves
+  prestige, an income graph and a news ticker of rune headlines dress it up. Progress saves
   per character; no offline gains (it only runs while you're logged in). See
   [RUNECLICKER_DESIGN.md](RUNECLICKER_DESIGN.md).
 - **TTT** — tic-tac-toe against a simple AI (win > block > center > random)
@@ -149,8 +150,9 @@ Logs are in `~/.runelite/logs/client.log`, under `com.skedpojkar`.
   clients in one party to confirm
 - Clan broadcast phrases are best-guess — verify against real broadcasts
 - Bank value uses GE prices, so untradeables count as 0
-- Runeclicker's look (glow, floating numbers, golden rune on the stage,
-  progress bar, building icons, news ticker) has only been rendered outside
+- Runeclicker's look (glow, floating numbers, golden and dark runes on the
+  stage, progress bar, building icons, income graph, news ticker, the rolling
+  points counter) has only been rendered outside
   the client, with stand-in sprites; check it with real item sprites, the
   RuneLite theme and a scrollbar showing
 
@@ -171,6 +173,8 @@ src/main/java/com/skedpojkar/
 │   ├── RuneClickerGame.java      # Runeclicker rules, numbers and save format (no UI)
 │   ├── NumberText.java           # Runeclicker's numbers as text: full digits, short names, durations
 │   ├── RateMeter.java            # Income over the last minute, for the time-to-prestige guess
+│   ├── RollingCounter.java       # The points total rolling smoothly up
+│   ├── IncomeHistory.java        # The last hour's income, for the graph
 │   └── NewsLines.java            # Reads the news ticker's headlines
 ├── achievements/
 │   ├── Achievement.java          # Enum of all achievements (ids, groups, descriptions)
@@ -191,8 +195,9 @@ src/main/java/com/skedpojkar/
     ├── *Panel.java               # One class per tab, plain Java Swing
     ├── RuneButton.java           # Runeclicker's animated rune
     ├── RuneStage.java            # The rune's stage: glow, floating numbers, embers, prestige flash
-    ├── GoldenRune.java           # The catchable golden rune
+    ├── GoldenRune.java           # The catchable golden (or dark) rune
     ├── PrestigeBar.java          # Progress bar to the next prestige
+    ├── IncomeGraph.java          # Last hour's income as a small graph
     ├── BuildingStrip.java        # Owned buildings as icons with counts
     └── NewsTicker.java           # Runeclicker's news headlines
 

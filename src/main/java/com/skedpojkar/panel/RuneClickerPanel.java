@@ -6,9 +6,11 @@ import static com.skedpojkar.clicker.RuneClickerGame.*;
 import com.skedpojkar.SkedpojkarConfig;
 import com.skedpojkar.achievements.Achievement;
 import com.skedpojkar.achievements.AchievementManager;
+import com.skedpojkar.clicker.IncomeHistory;
 import com.skedpojkar.clicker.NewsLines;
 import com.skedpojkar.clicker.NumberText;
 import com.skedpojkar.clicker.RateMeter;
+import com.skedpojkar.clicker.RollingCounter;
 import com.skedpojkar.clicker.RuneClickerGame;
 import com.skedpojkar.multiplayer.PartyLeaderboard;
 import java.awt.BorderLayout;
@@ -26,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.stream.Collectors;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -89,6 +92,9 @@ public class RuneClickerPanel extends JPanel
 	private static final Color UNAFFORDABLE = new Color(235, 105, 95);
 	private static final Color DIMMED = new Color(140, 140, 140);
 	private static final Color GOLD = new Color(255, 205, 40);
+	private static final Color DARK = new Color(215, 70, 120);
+	/** How often the rolling points counter redraws, in ms. */
+	private static final int COUNTER_FRAME_MS = 50;
 	// The counters shrink their font to stay inside the sidebar as numbers grow
 	private static final int POINTS_FONT_SIZE = 15;
 	private static final int RATE_FONT_SIZE = 12;
@@ -108,7 +114,7 @@ public class RuneClickerPanel extends JPanel
 	};
 	private static final int[] PERK_ICON_IDS = {
 		ItemID.STAFF_OF_AIR, ItemID.RCU_POUCH_GIANT, ItemID.ASTRALRUNE,
-		ItemID.MOTHERLODE_NUGGET, ItemID.SOULRUNE,
+		ItemID.MOTHERLODE_NUGGET, ItemID.SOULRUNE, ItemID.RCU_INSTRUCTION_BOOK, ItemID.BLANKRUNE,
 	};
 	private static final int SHOP_ICON_SIZE = 22;
 
@@ -150,6 +156,13 @@ public class RuneClickerPanel extends JPanel
 	private int runeIconTier = -1;
 	// Points gained over the last minute, for the time-to-prestige estimate
 	private final RateMeter rateMeter = new RateMeter(60);
+	// Income over the last hour, for the graph
+	private final IncomeHistory incomeHistory = new IncomeHistory();
+	// The points shown roll smoothly towards the real total
+	private final RollingCounter shownPoints = new RollingCounter();
+	private final Timer counterTimer;
+	private boolean refreshingFromTick;
+	private boolean darkShowing;
 	private Color normalText;
 
 	// UI
@@ -162,6 +175,7 @@ public class RuneClickerPanel extends JPanel
 	private final PrestigeBar prestigeBar = new PrestigeBar();
 	private final NewsTicker newsTicker = new NewsTicker();
 	private final BuildingStrip buildingStrip = new BuildingStrip(UPGRADE_NAMES);
+	private final IncomeGraph incomeGraph = new IncomeGraph();
 	private final JButton[] upgradeButtons = new JButton[UPGRADE_NAMES.length];
 	private final JLabel[] upgradeLabels = new JLabel[UPGRADE_NAMES.length];
 	private final JLabel[] upgradeIconLabels = new JLabel[UPGRADE_NAMES.length];
@@ -210,8 +224,7 @@ public class RuneClickerPanel extends JPanel
 		this.leaderboard = leaderboard;
 		runeButton = new RuneButton(RUNE_SIZE, this::onRuneClicked);
 		stage = new RuneStage(runeButton, random, this::onGoldenClicked);
-		AsyncBufferedImage fireRune = itemManager.getImage(ItemID.FIRERUNE);
-		stage.setEmberIcon(fireRune); // drawn when used, so it picks up the loaded image by itself
+		counterTimer = new Timer(COUNTER_FRAME_MS, e -> updatePointsLabel());
 
 		setLayout(new BorderLayout(0, 8));
 		setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
@@ -348,7 +361,15 @@ public class RuneClickerPanel extends JPanel
 			shop.add(perkRows[i]);
 		}
 
-		// Stats at the bottom of the shop
+		// Stats at the bottom of the shop, under a graph of the last hour's income
+		incomeGraph.setAlignmentX(Component.LEFT_ALIGNMENT);
+		JPanel graphWrap = new JPanel(new BorderLayout());
+		graphWrap.setOpaque(false);
+		graphWrap.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
+		graphWrap.setAlignmentX(Component.LEFT_ALIGNMENT);
+		graphWrap.setMaximumSize(new Dimension(190, 70));
+		graphWrap.add(incomeGraph, BorderLayout.CENTER);
+		shop.add(graphWrap);
 		statsLabel.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
 		statsLabel.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
 		statsLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -392,6 +413,7 @@ public class RuneClickerPanel extends JPanel
 	public void shutDown()
 	{
 		tickTimer.stop();
+		counterTimer.stop();
 		runeButton.stop();
 		stage.stop();
 		newsTicker.stop();
@@ -488,6 +510,9 @@ public class RuneClickerPanel extends JPanel
 			loadedProfileKey = configManager.getRSProfileKey();
 			loadState();
 			rateMeter.clear();
+			incomeHistory.clear();
+			shownPoints.jumpTo(game.getPoints());
+			updateAchievementBonus();
 			// Share the freshly loaded score on the next tick
 			ticksSinceShare = SHARE_SCORE_EVERY_TICKS - 1;
 			nextHeadline();
@@ -528,8 +553,29 @@ public class RuneClickerPanel extends JPanel
 			return;
 		}
 
-		double jackpot = game.catchGolden(System.currentTimeMillis());
-		stage.floatText(jackpot > 0 ? "+" + format(jackpot) : "FRENZY x" + FRENZY_MULTIPLIER + "!", GOLD, true);
+		long now = System.currentTimeMillis();
+		if (darkShowing)
+		{
+			RuneClickerGame.DarkCatch caught = game.catchDark(now);
+			switch (caught.outcome)
+			{
+				case JACKPOT:
+					stage.floatText("+" + format(caught.gained), DARK, true);
+					break;
+				case WRATH_FRENZY:
+					stage.floatText("WRATH x" + WRATH_FRENZY_MULTIPLIER + "!", DARK, true);
+					break;
+				default:
+					stage.floatText("Drained! x" + DRAIN_MULTIPLIER, DIMMED, true);
+					break;
+			}
+			achievements.unlock(Achievement.DARK_GAMBLER);
+		}
+		else
+		{
+			double jackpot = game.catchGolden(now);
+			stage.floatText(jackpot > 0 ? "+" + format(jackpot) : "FRENZY x" + FRENZY_MULTIPLIER + "!", GOLD, true);
+		}
 		stage.pulse();
 		checkMilestones();
 		saveState();
@@ -631,18 +677,14 @@ public class RuneClickerPanel extends JPanel
 			return;
 		}
 
-		boolean keepPouches = game.getPerkCount(PERK_POUCH_KEEPER) > 0;
-		String warning = game.isAscensionNext()
-			? "Ascend the Runespan? EVERYTHING resets (back to Air runes), but you gain 1 Runespan point to spend on permanent perks."
-			: "Prestige to " + RUNE_NAMES[game.getTier() + 1] + " runes? Points and upgrades reset"
-			+ (keepPouches ? " (pouches kept)" : "") + ".\nFor good: building income x" + TIER_INCOME_BASE
-			+ " and click income x" + CLICK_TIER_BASE + ".";
-		if (JOptionPane.showConfirmDialog(this, warning, "Are you sure?", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION)
+		if (JOptionPane.showConfirmDialog(this, prestigePreview(), "Are you sure?",
+			JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION)
 		{
 			return;
 		}
 
 		game.prestige();
+		incomeHistory.markPrestige();
 		// The new rune arrives with a flash and its own glow
 		glowTier = game.getTier();
 		stage.morphTo(RuneStage.TIER_COLORS[glowTier]);
@@ -650,6 +692,63 @@ public class RuneClickerPanel extends JPanel
 		checkMilestones();
 		saveState();
 		refreshUi();
+	}
+
+	/** What the coming prestige (or ascension) does, for the confirm dialog. */
+	private String prestigePreview()
+	{
+		if (game.isAscensionNext())
+		{
+			return "Ascend the Runespan?\n\nEVERYTHING resets and you go back to Air runes,"
+				+ " but you gain 1 Runespan point to spend on permanent perks.\n"
+				+ "All prestige costs grow x" + ASCENSION_COST_FACTOR + ": the first one will cost "
+				+ format(game.prestigeCostAfterNext()) + ".";
+		}
+		int next = game.getTier() + 1;
+		List<String> kept = new ArrayList<>();
+		if (game.getPerkCount(PERK_POUCH_KEEPER) > 0)
+		{
+			kept.add("pouches");
+		}
+		if (game.getPerkCount(PERK_GUILD_RECORDS) > 0)
+		{
+			kept.add("first two building upgrades");
+		}
+		StringBuilder sb = new StringBuilder("Prestige to ").append(RUNE_NAMES[next]).append(" runes?\n\n")
+			.append("Points, buildings and upgrades reset")
+			.append(kept.isEmpty() ? "" : " (kept: " + String.join(", ", kept) + ")").append(".\n")
+			.append(String.format("For good: buildings x%.2f -> x%.2f, clicks x%.2f -> x%.2f.\n",
+				Math.pow(TIER_INCOME_BASE, next - 1), Math.pow(TIER_INCOME_BASE, next),
+				Math.pow(CLICK_TIER_BASE, next - 1), Math.pow(CLICK_TIER_BASE, next)));
+		int unlock = upgradeUnlockingAt(next);
+		if (unlock >= 0)
+		{
+			sb.append("New in the shop: ").append(UPGRADE_NAMES[unlock]).append(".\n");
+		}
+		if (game.getPerkCount(PERK_HEAD_START) > 0)
+		{
+			sb.append("Head start: you begin with ").append(HEAD_START_COUNT)
+				.append(" of each of the first five buildings.\n");
+		}
+		sb.append(next < MAX_TIER
+			? "Then " + RUNE_NAMES[next] + " -> " + RUNE_NAMES[next + 1] + " costs "
+			: "Then ascending costs ").append(format(game.prestigeCostAfterNext())).append(".");
+		return sb.toString();
+	}
+
+	/** Each unlocked Runeclicker achievement adds 1% to all income. */
+	private void updateAchievementBonus()
+	{
+		Set<String> unlocked = achievements.getUnlocked();
+		int count = 0;
+		for (Achievement a : Achievement.values())
+		{
+			if (a.getGroup() == Achievement.Group.RUNECLICKER && unlocked.contains(a.name()))
+			{
+				count++;
+			}
+		}
+		game.setAchievementBonusCount(count);
 	}
 
 	private void tick()
@@ -667,6 +766,7 @@ public class RuneClickerPanel extends JPanel
 				leaderboard.stopPublishing();
 				loggedIn = false;
 				stage.hideGolden();
+				counterTimer.stop();
 				refreshUi();
 			}
 			return;
@@ -678,8 +778,10 @@ public class RuneClickerPanel extends JPanel
 		}
 
 		long now = System.currentTimeMillis();
+		updateAchievementBonus();
 		game.tick(now);
 		rateMeter.record(game.getLifetimePoints());
+		incomeHistory.record(game.getLifetimePoints());
 
 		// Golden rune appearance/expiry
 		if (stage.isGoldenShowing() && now > goldenVisibleUntilMs)
@@ -690,8 +792,12 @@ public class RuneClickerPanel extends JPanel
 		else if (!stage.isGoldenShowing() && now >= nextGoldenAtMs)
 		{
 			goldenVisibleUntilMs = now + GOLDEN_VISIBLE_S * 1000L;
-			stage.showGolden(GOLDEN_VISIBLE_S * 1000L);
-			game.goldenAppeared();
+			darkShowing = game.rollDarkRune();
+			stage.showGolden(GOLDEN_VISIBLE_S * 1000L, darkShowing);
+			if (!darkShowing)
+			{
+				game.goldenAppeared(); // dark runes don't count towards golden-rune achievements
+			}
 		}
 
 		if (++ticksSinceNews >= NEWS_EVERY_TICKS)
@@ -710,7 +816,9 @@ public class RuneClickerPanel extends JPanel
 			ticksSinceShare = 0;
 			leaderboard.publish(game.getLifetimePoints(), game.getTier(), game.getAscensions());
 		}
+		refreshingFromTick = true;
 		refreshUi();
+		refreshingFromTick = false;
 	}
 
 	// ---- Achievements (chat announcements handled by AchievementManager) ----
@@ -893,6 +1001,26 @@ public class RuneClickerPanel extends JPanel
 
 	// ---- UI ----
 
+	/** Redraws the rolling points total; the counter timer calls it while it rolls. */
+	private void updatePointsLabel()
+	{
+		if (!loggedIn)
+		{
+			counterTimer.stop();
+			return;
+		}
+		long now = System.currentTimeMillis();
+		setFitted(pointsLabel, format(shownPoints.value(now)) + " points", POINTS_FONT_SIZE);
+		if (!shownPoints.isRolling(now))
+		{
+			counterTimer.stop();
+		}
+		else if (!counterTimer.isRunning())
+		{
+			counterTimer.start();
+		}
+	}
+
 	/** Big numbers as the player chose in the config: every digit, or "1.234 billion". */
 	private String format(double value)
 	{
@@ -1020,15 +1148,24 @@ public class RuneClickerPanel extends JPanel
 			stage.setGlowColor(RuneStage.TIER_COLORS[tier]);
 		}
 		setRuneIcon();
-		setFitted(pointsLabel, format(points) + " points", POINTS_FONT_SIZE);
+		// Gains roll in: over the second until the next tick for idle income,
+		// quickly for clicks and golden runes. Spending shows at once.
+		if (points != shownPoints.target())
+		{
+			shownPoints.rollTo(points, now, refreshingFromTick ? 1000 : 200);
+		}
+		updatePointsLabel();
 		setFitted(rateLabel, "+" + format(game.pointsPerClick(now)) + "/click, +" + format(idleIncome) + "/s", RATE_FONT_SIZE);
 
-		String boostsExplained = "boosts = 3^attunement (x2 Daeyalt, x" + FRENZY_MULTIPLIER
-			+ " frenzy while active) = " + formatRate(boost);
+		String boostsExplained = "boosts = 3^attunement x achievements (x2 Daeyalt, x" + FRENZY_MULTIPLIER
+			+ " frenzy, x" + WRATH_FRENZY_MULTIPLIER + " wrath frenzy, x" + DRAIN_MULTIPLIER
+			+ " drained while active) = " + String.format("%.2f", boost);
 		rateLabel.setToolTipText("<html>Click: (1 + talismans) x 2^pouches x " + CLICK_TIER_BASE + "^tier x boosts"
 			+ " (" + (int) (CRIT_CHANCE * 100) + "% chance of x" + CRIT_MULTIPLIER + " crit)<br>"
 			+ "Idle: sum of buildings (x2 per building upgrade, plus synergies)"
 			+ " x " + TIER_INCOME_BASE + "^tier x boosts + auto-clicks<br>"
+			+ "Achievements: x" + String.format("%.2f", game.achievementMultiplier())
+			+ " (+" + (int) ACHIEVEMENT_BONUS_PERCENT + "% per Runeclicker achievement)<br>"
 			+ "Rune tier: buildings x" + formatRate(game.tierMultiplier())
 			+ ", clicks x" + String.format("%.2f", game.clickTierMultiplier()) + "<br>"
 			+ boostsExplained + "</html>");
@@ -1037,7 +1174,12 @@ public class RuneClickerPanel extends JPanel
 		List<String> boosts = new ArrayList<>();
 		if (game.isFrenzyActive(now))
 		{
-			boosts.add("Frenzy x" + FRENZY_MULTIPLIER + ": " + (game.getFrenzyEndMs() - now + 999) / 1000 + "s");
+			boosts.add((game.getFrenzyMultiplier() == FRENZY_MULTIPLIER ? "Frenzy x" : "Wrath x")
+				+ game.getFrenzyMultiplier() + ": " + (game.getFrenzyEndMs() - now + 999) / 1000 + "s");
+		}
+		if (game.isDrainActive(now))
+		{
+			boosts.add("Drained x" + DRAIN_MULTIPLIER + ": " + (game.getDrainEndMs() - now + 999) / 1000 + "s");
 		}
 		if (game.isDaeyaltActive(now))
 		{
@@ -1289,11 +1431,25 @@ public class RuneClickerPanel extends JPanel
 			dim(perkLabels[i], maxed || unspent >= 1);
 		}
 
+		// The last hour's income
+		double[] rates = new double[incomeHistory.size()];
+		boolean[] marks = new boolean[rates.length];
+		for (int i = 0; i < rates.length; i++)
+		{
+			rates[i] = incomeHistory.rate(i);
+			marks[i] = incomeHistory.prestigeAt(i);
+		}
+		incomeGraph.setData(rates, marks, IncomeHistory.CAPACITY, "Last hour",
+			rates.length > 0 ? "peak +" + formatRate(incomeHistory.peak()) + "/s" : "");
+		incomeGraph.setToolTipText("<html>Points per second, averaged over 30 s, on a log scale.<br>"
+			+ "Gold lines: prestiges. Not saved; starts again when you log in.</html>");
+
 		statsLabel.setText(html("Lifetime: " + format(game.getLifetimePoints()) + " points, "
 			+ format(game.getTotalClicks()) + " clicks<br>Prestiges: " + game.getTotalPrestiges()
 			+ ", Ascensions: " + game.getAscensions()
 			+ "<br>Golden runes caught: " + game.getGoldenCaught() + "/" + game.getGoldenSeen()
 			+ "<br>Crits landed: " + format(game.getCritCount())
+			+ "<br>Achievement bonus: +" + Math.round((game.achievementMultiplier() - 1) * 100) + "%"
 			+ "<br><br>Tip: Shift-click a Buy button to buy up to " + BULK_BUY_COUNT
 			+ ", Ctrl-click to buy as many as you can afford."));
 

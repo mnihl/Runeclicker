@@ -19,12 +19,20 @@ the time per tier a change produces.
   1.25.
 - **Golden runes** appear every 3–10 min for 10 s; catch one for a points
   jackpot or a ×7 income frenzy (30 s), 50/50.
+- One appearance in five is a **dark rune** instead, a gamble: 45% a jackpot
+  twice a golden one, 15% a ×15 wrath frenzy for 15 s, 40% all income halved
+  for 30 s. Leaving it alone is safe. Dark runes don't count towards the
+  golden-rune achievements.
 
 ## Income
 
 `pointsPerClick = (1 + talismans) × 2^pouches × 1.25^tier × boosts` (+ Practised hands)
 `pointsPerSecond = Σ(building rate × count × 2^building upgrades × synergies) × 1.5^tier × boosts + autoClicks`
-`boosts = 3^attunement` (×2 during Daeyalt, ×7 during frenzy)
+`boosts = 3^attunement × (1 + 1% per Runeclicker achievement)` (×2 during Daeyalt, ×7 during a frenzy, ×15 during a wrath frenzy, ×0.5 while drained)
+
+The achievement bonus counts the character's unlocked Runeclicker
+achievements (17 in all, so up to +17%). It isn't saved with the game; the
+panel reads it from the achievements each tick.
 
 Clicks get a smaller share of each prestige than buildings (`CLICK_TIER_BASE`
 1.25 against `TIER_INCOME_BASE` 1.5): by Wrath buildings are ×292 and clicks
@@ -122,8 +130,15 @@ your first ascension):
 - **Wizard Finix's help** — auto-click 1/s per level (repeatable)
 - **Pouch keeper** — pouches survive prestige
 - **Perfect Ourania** — ZMI never fails
-- **Golden magnetism** — golden runes appear twice as often
+- **Golden magnetism** — golden (and dark) runes appear twice as often
 - **Runespan attunement** — ×3 all income, repeatable and stacking
+- **Guild records** — each building's first two building upgrades survive
+  prestige (not ascension)
+- **Head start** — every rune tier starts with 10 of each of the first five
+  buildings
+
+Perk counts are saved as a list in `PERK_NAMES` order, so new perks only go
+at the end; an older save simply has fewer counts and the new perks unowned.
 
 ## Shop upgrades
 
@@ -195,7 +210,8 @@ Plugin-wide, not clicker-only — see `achievements/AchievementManager`. Viewed
 in their own side-panel tab (**Ach.**), grouped into Runeclicker, in-game and
 side-panel games. Clicker achievements cover
 lifetime points, clicks, prestiges, tiers, ascension, golden runes (caught and
-missed), crits, maxed pouches, big spending, and full attunement.
+missed), a dark rune clicked, crits, maxed pouches, big spending, and full
+attunement. Each one unlocked adds 1% to all clicker income.
 
 ## Persistence
 
@@ -226,12 +242,15 @@ current character after confirmation; achievements are kept.
 The top of the tab is a stage for the rune (`RuneStage`): a glow behind it in
 the rune's colour that brightens on each click, floating "+N" numbers
 (bigger and orange on crits), crit embers, and on prestige a flash ring while
-the glow fades to the new rune's colour and the rune pops in. Golden runes
-(`GoldenRune`) appear on the stage beside the rune: a gilded copy of the
-current rune with a halo, a sparkle, and a ring showing the time left.
+the glow fades to the new rune's colour and the rune pops in. Crit embers
+come in shades of the rune's colour, some as tiny copies of the rune. Golden
+runes (`GoldenRune`) appear on the stage beside the rune: a gilded copy of
+the current rune with a halo, a sparkle, and a ring showing the time left. A
+dark rune is the same with a shadowed copy and a crimson glow.
 
-Below it: active boosts counting down, points and rates (their font shrinks
-to fit the sidebar), and a bar to the next prestige (`PrestigeBar`) with the
+Below it: active boosts counting down, points (rolling smoothly up to the
+real total over each second; spending shows at once) and rates (their font
+shrinks to fit the sidebar), and a bar to the next prestige (`PrestigeBar`) with the
 share done and a rough time left, from the last minute's income
 (`RateMeter`). The shop starts with the buildings you own as item icons with
 OSRS-style stack counts (`BuildingStrip`). Shop rows are dimmed while you
@@ -240,6 +259,13 @@ what each produces, its share of your idle income and how long one takes to
 pay for itself. At the bottom a news ticker (`NewsTicker`) shows a headline
 from `clicker_news.txt` every 20 s; a line can be held back until a rune
 tier with a `tier|` prefix. It can be turned off in the config.
+
+Under the shop, above the stats, a small graph shows income over the last
+hour (`IncomeGraph`, fed by `IncomeHistory`): points per second averaged over
+30 s, on a log scale, with gold lines at prestiges. It isn't saved.
+
+The prestige confirmation says what's coming: the new multipliers, what is
+kept, the building that unlocks, and the cost of the prestige after it.
 
 The components take their sprites from the panel and need nothing else from
 RuneLite, so they can be drawn outside the client.

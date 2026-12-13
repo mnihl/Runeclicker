@@ -26,6 +26,7 @@ public enum Achievement
 	MAXED_POUCHES(Group.RUNECLICKER, "Bottomless pockets", "Own every pouch at once", false),
 	BIG_SPENDER(Group.RUNECLICKER, "Big spender", "Own 50 of a single upgrade", false),
 	FULLY_ATTUNED(Group.RUNECLICKER, "Fully attuned", "Buy Runespan attunement three times", false),
+	DARK_GAMBLER(Group.RUNECLICKER, "Abyssal gambler", "Take a chance on a dark rune", false),
 
 	TOLL_DODGER(Group.IN_GAME, "Toll dodger", "Pass the Al Kharid gate 10 times", false, 10),
 	FLOOR_5_ENJOYER(Group.IN_GAME, "Floor 5 enjoyer", "Complete floor 5 of the Hallowed Sepulchre", false),
