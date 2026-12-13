@@ -39,9 +39,12 @@ public class AchievementManager
 	@Inject
 	private SkedpojkarConfig config;
 
-	/** Told (on whichever thread unlocked it) after any achievement unlocks, e.g. to redraw a list. */
+	/**
+	 * Told (on whichever thread made the change) after an achievement unlocks
+	 * or a counted one makes progress, e.g. to redraw a list.
+	 */
 	@Setter
-	private Runnable unlockListener;
+	private Runnable changeListener;
 
 	/** The unlocked achievement ids for the current character. */
 	public Set<String> getUnlocked()
@@ -75,11 +78,7 @@ public class AchievementManager
 		configManager.setRSProfileConfiguration(SkedpojkarConfig.GROUP, UNLOCKED_KEY,
 			String.join(",", unlocked));
 		log.debug("Achievement unlocked: {}", achievement.name());
-		Runnable listener = unlockListener;
-		if (listener != null)
-		{
-			listener.run();
-		}
+		notifyChanged();
 
 		if (!config.chatMessagesEnabled())
 		{
@@ -96,31 +95,51 @@ public class AchievementManager
 	}
 
 	/**
-	 * Increments this achievement's per-character counter and unlocks it once
-	 * the counter reaches {@code needed}.
+	 * Counts one occurrence towards a counted achievement (per character) and
+	 * unlocks it once the count reaches {@link Achievement#getNeeded()}. For a
+	 * one-off achievement this simply unlocks it.
 	 */
-	public void count(Achievement achievement, int needed)
+	public void count(Achievement achievement)
 	{
 		if (configManager.getRSProfileKey() == null || isUnlocked(achievement))
 		{
 			return;
 		}
-		String key = COUNTER_PREFIX + achievement.name();
-		int value = 0;
+		int value = getProgress(achievement) + 1;
+		if (achievement.isCounted())
+		{
+			configManager.setRSProfileConfiguration(SkedpojkarConfig.GROUP, COUNTER_PREFIX + achievement.name(), value);
+		}
+		if (value >= achievement.getNeeded())
+		{
+			unlock(achievement);
+		}
+		else
+		{
+			notifyChanged();
+		}
+	}
+
+	private void notifyChanged()
+	{
+		Runnable listener = changeListener;
+		if (listener != null)
+		{
+			listener.run();
+		}
+	}
+
+	/** How many times a counted achievement has happened on this character (0 if never). */
+	public int getProgress(Achievement achievement)
+	{
+		String stored = configManager.getRSProfileConfiguration(SkedpojkarConfig.GROUP, COUNTER_PREFIX + achievement.name());
 		try
 		{
-			String stored = configManager.getRSProfileConfiguration(SkedpojkarConfig.GROUP, key);
-			value = stored == null ? 0 : Integer.parseInt(stored);
+			return stored == null ? 0 : Integer.parseInt(stored);
 		}
 		catch (NumberFormatException e)
 		{
-			// treat as 0
-		}
-		value++;
-		configManager.setRSProfileConfiguration(SkedpojkarConfig.GROUP, key, value);
-		if (value >= needed)
-		{
-			unlock(achievement);
+			return 0;
 		}
 	}
 }

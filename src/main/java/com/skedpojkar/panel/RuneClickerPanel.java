@@ -9,6 +9,7 @@ import com.skedpojkar.SkedpojkarConfig;
 import com.skedpojkar.achievements.Achievement;
 import com.skedpojkar.achievements.AchievementManager;
 import com.skedpojkar.clicker.RuneClickerGame;
+import com.skedpojkar.multiplayer.PartyLeaderboard;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
@@ -64,6 +65,8 @@ public class RuneClickerPanel extends JPanel
 	};
 
 	private static final int AUTOSAVE_EVERY_TICKS = 10;
+	/** How often (in 1 s ticks) the score goes to the party leaderboard. */
+	private static final int SHARE_SCORE_EVERY_TICKS = 30;
 	private static final long CLICK_FEEDBACK_MS = 1_500;
 
 	// Shop row icons (item sprites). Some are stand-ins: the Wicked hood and
@@ -103,6 +106,7 @@ public class RuneClickerPanel extends JPanel
 	private final ClientThread clientThread;
 	private final ItemManager itemManager;
 	private final AchievementManager achievements;
+	private final PartyLeaderboard leaderboard;
 	private final Random random = new Random();
 
 	// The game itself (rules and saved state) lives in RuneClickerGame; this
@@ -115,6 +119,7 @@ public class RuneClickerPanel extends JPanel
 	private long goldenVisibleUntilMs;
 	private long clickFeedbackUntilMs;
 	private int ticksSinceSave;
+	private int ticksSinceShare;
 
 	// UI
 	private final RuneButton runeButton;
@@ -154,7 +159,8 @@ public class RuneClickerPanel extends JPanel
 	private final JLabel statsLabel = new JLabel();
 
 	public RuneClickerPanel(SkedpojkarConfig config, ConfigManager configManager, Client client,
-		ClientThread clientThread, ItemManager itemManager, AchievementManager achievements)
+		ClientThread clientThread, ItemManager itemManager, AchievementManager achievements,
+		PartyLeaderboard leaderboard)
 	{
 		this.config = config;
 		this.configManager = configManager;
@@ -162,6 +168,7 @@ public class RuneClickerPanel extends JPanel
 		this.clientThread = clientThread;
 		this.itemManager = itemManager;
 		this.achievements = achievements;
+		this.leaderboard = leaderboard;
 		runeButton = new RuneButton(RUNE_SIZE, this::onRuneClicked);
 		critFirePane = new CritFirePane(itemManager, random);
 
@@ -416,6 +423,8 @@ public class RuneClickerPanel extends JPanel
 		{
 			loadedProfileKey = configManager.getRSProfileKey();
 			loadState();
+			// Share the freshly loaded score on the next tick
+			ticksSinceShare = SHARE_SCORE_EVERY_TICKS - 1;
 		}
 		refreshUi();
 	}
@@ -577,6 +586,7 @@ public class RuneClickerPanel extends JPanel
 				// Save the last few seconds while the profile key still
 				// belongs to the character who earned them
 				saveState();
+				leaderboard.stopPublishing();
 				loggedIn = false;
 				goldenButton.setVisible(false);
 				refreshUi();
@@ -614,6 +624,12 @@ public class RuneClickerPanel extends JPanel
 		if (++ticksSinceSave >= AUTOSAVE_EVERY_TICKS)
 		{
 			saveState();
+		}
+		// On the first tick after logging in, then every 30 s
+		if (++ticksSinceShare >= SHARE_SCORE_EVERY_TICKS)
+		{
+			ticksSinceShare = 0;
+			leaderboard.publish(game.getLifetimePoints(), game.getTier(), game.getAscensions());
 		}
 		refreshUi();
 	}

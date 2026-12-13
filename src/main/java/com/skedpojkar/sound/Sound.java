@@ -19,7 +19,11 @@ public enum Sound
 	PVP_KILL("pvp_kill.wav"),
 	SEPULCHRE_FLOOR_5("sepulchre_floor_5.wav"),
 	GOOD_JOB("good_job.wav"),
-	PM_SEQUENCE("pm_sequence.wav");
+	PM_SEQUENCE("pm_sequence.wav"),
+	COLLECTION_LOG("collection_log.wav"),
+	QUEST_COMPLETE("quest_complete.wav"),
+	COMBAT_TASK("combat_task.wav"),
+	PET_DROP("pet_drop.wav");
 
 	private static final Random RANDOM = new Random();
 

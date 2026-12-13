@@ -1,34 +1,32 @@
 package com.skedpojkar.panel;
 
 import java.awt.BorderLayout;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
+import java.util.stream.Collectors;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
+import lombok.extern.slf4j.Slf4j;
 
 /**
- * Shows a random entry from a built-in pool. The pool is hardcoded for now;
- * a bundled JSON file (or per-user custom entries) can replace it later.
+ * Shows a random fact from the bundled facts.txt (one fact per line, # for
+ * comments). Edit that file to grow the pool; no code change needed.
  */
+@Slf4j
 public class FactsPanel extends JPanel
 {
-	private static final String[] FACTS = {
-		"Corgi means 'dwarf dog' in Welsh.",
-		"Corgis were bred to herd cattle by nipping at their heels.",
-		"Queen Elizabeth II owned more than 30 corgis in her lifetime.",
-		"A corgi's butt is scientifically recognised as a bread loaf. (Citation needed.)",
-		"Corgis have a double coat and shed roughly one extra corgi per week.",
-		"According to Welsh legend, fairies rode corgis into battle.",
-		"There are two corgi breeds: Pembroke and Cardigan. The Cardigan has the tail.",
-		"Old School RuneScape launched in 2013 from a 2007 backup of the game.",
-		"The max total level in OSRS is 2277.",
-		"Gnomes invented the crossbow, according to RuneScape lore.",
-		"A corgi in a party hat outranks all other players. House rule.",
-		"Corgis can run up to 25 mph despite their tiny legs.",
-		"K01 fg gniyub."
-	};
+	static final String FACTS_RESOURCE = "/com/skedpojkar/facts.txt";
 
+	private final List<String> facts = loadFacts();
 	private final JTextArea factArea = new JTextArea();
 	private final Random random = new Random();
 
@@ -50,7 +48,7 @@ public class FactsPanel extends JPanel
 		{
 			// Only user-requested facts count toward Scholar (not the one
 			// shown automatically when the panel opens)
-			achievements.count(com.skedpojkar.achievements.Achievement.SCHOLAR, 50);
+			achievements.count(com.skedpojkar.achievements.Achievement.SCHOLAR);
 			showRandomFact();
 		});
 
@@ -62,6 +60,44 @@ public class FactsPanel extends JPanel
 
 	private void showRandomFact()
 	{
-		factArea.setText(FACTS[random.nextInt(FACTS.length)]);
+		factArea.setText(facts.get(random.nextInt(facts.size())));
+	}
+
+	/** Reads the bundled facts; never empty, so the tab always has something to show. */
+	static List<String> loadFacts()
+	{
+		List<String> loaded = new ArrayList<>();
+		InputStream in = FactsPanel.class.getResourceAsStream(FACTS_RESOURCE);
+		if (in != null)
+		{
+			try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)))
+			{
+				loaded = parseFacts(reader.lines().collect(Collectors.toList()));
+			}
+			catch (IOException | UncheckedIOException e)
+			{
+				log.warn("Could not read the facts file", e);
+			}
+		}
+		if (loaded.isEmpty())
+		{
+			loaded.add("No facts today. That's a fact.");
+		}
+		return loaded;
+	}
+
+	/** The facts among these lines: trimmed, without blank lines and # comments. */
+	static List<String> parseFacts(List<String> lines)
+	{
+		List<String> facts = new ArrayList<>();
+		for (String line : lines)
+		{
+			String fact = line.trim();
+			if (!fact.isEmpty() && !fact.startsWith("#"))
+			{
+				facts.add(fact);
+			}
+		}
+		return facts;
 	}
 }

@@ -19,8 +19,9 @@ import net.runelite.client.ui.ColorScheme;
 
 /**
  * Every achievement in the plugin, grouped by where it is earned. Unlocked
- * ones are orange with a tick; secret ones stay "???" until earned. Redraws
- * whenever one unlocks and when the character changes.
+ * ones are orange with a tick; counted ones show their progress (3/10);
+ * secret ones stay "???" until earned. Redraws whenever one unlocks or makes
+ * progress, and when the character changes.
  */
 public class AchievementsPanel extends JPanel
 {
@@ -73,9 +74,9 @@ public class AchievementsPanel extends JPanel
 		add(summaryLabel, BorderLayout.NORTH);
 		add(scroll, BorderLayout.CENTER);
 
-		// Unlocks can happen on the client thread; redraw on the Swing thread.
+		// Unlocks and progress can happen on the client thread; redraw on the Swing thread.
 		// The plugin clears this listener when it shuts down.
-		achievements.setUnlockListener(() -> SwingUtilities.invokeLater(this::refresh));
+		achievements.setChangeListener(() -> SwingUtilities.invokeLater(this::refresh));
 		refresh();
 	}
 
@@ -113,7 +114,10 @@ public class AchievementsPanel extends JPanel
 			}
 			else
 			{
-				labels[i].setText(html("&#9675; " + a.getDisplayName()));
+				String progress = a.isCounted()
+					? " (" + Math.min(achievements.getProgress(a), a.getNeeded()) + "/" + a.getNeeded() + ")"
+					: "";
+				labels[i].setText(html("&#9675; " + a.getDisplayName() + progress));
 				labels[i].setForeground(Color.GRAY);
 				labels[i].setToolTipText("How: " + a.getDescription());
 			}

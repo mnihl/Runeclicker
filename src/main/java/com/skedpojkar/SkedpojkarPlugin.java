@@ -1,7 +1,9 @@
 package com.skedpojkar;
 
 import com.skedpojkar.announce.AnnouncementTriggers;
+import com.skedpojkar.multiplayer.PartyClickerScore;
 import com.skedpojkar.multiplayer.PartyGameMessage;
+import com.skedpojkar.multiplayer.PartyLeaderboard;
 import com.skedpojkar.multiplayer.PartyTicTacToe;
 import com.skedpojkar.panel.SkedpojkarPanel;
 import com.skedpojkar.sound.SoundEngine;
@@ -68,6 +70,9 @@ public class SkedpojkarPlugin extends Plugin
 	@Inject
 	private PartyTicTacToe partyTicTacToe;
 
+	@Inject
+	private PartyLeaderboard partyLeaderboard;
+
 	private SkedpojkarPanel panel;
 	private NavigationButton navButton;
 
@@ -76,10 +81,13 @@ public class SkedpojkarPlugin extends Plugin
 	{
 		eventBus.register(announcementTriggers);
 		eventBus.register(partyTicTacToe);
+		eventBus.register(partyLeaderboard);
 		wsClient.registerMessage(PartyGameMessage.class);
+		wsClient.registerMessage(PartyClickerScore.class);
 		executor.execute(soundEngine::init);
 
-		panel = new SkedpojkarPanel(config, configManager, client, clientThread, itemManager, partyTicTacToe, achievementManager);
+		panel = new SkedpojkarPanel(config, configManager, client, clientThread, itemManager,
+			partyTicTacToe, partyLeaderboard, achievementManager, soundEngine);
 		navButton = NavigationButton.builder()
 			.tooltip("Skedpojkar")
 			.icon(ImageUtil.loadImageResource(SkedpojkarPlugin.class, "icon.png"))
@@ -100,10 +108,14 @@ public class SkedpojkarPlugin extends Plugin
 			clientToolbar.removeNavigation(navButton);
 		}
 		wsClient.unregisterMessage(PartyGameMessage.class);
+		wsClient.unregisterMessage(PartyClickerScore.class);
 		eventBus.unregister(announcementTriggers);
 		eventBus.unregister(partyTicTacToe);
+		eventBus.unregister(partyLeaderboard);
 		partyTicTacToe.setBoardListener(null);
-		achievementManager.setUnlockListener(null);
+		partyLeaderboard.setListener(null);
+		partyLeaderboard.stopPublishing();
+		achievementManager.setChangeListener(null);
 		SkedpojkarPanel oldPanel = panel;
 		if (oldPanel != null)
 		{

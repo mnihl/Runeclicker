@@ -208,6 +208,10 @@ current character after confirmation; achievements are kept.
 
 ## Ideas / not done
 
-- Party leaderboard (broadcast lifetime points over the party websocket)
-- Idle-only play is slow in the first few tiers (miners are weak next to
-  clicking)
+- Idle-only play is slow in the first few tiers: the 0.5/s Rune essence
+  miner is the only income until Pure essence miners are affordable. With the
+  current numbers, an idle-only player needs about 34 min for Mind and 1h50m
+  for Mind→Fire, against under 40 min at 1 click/s. Simulated (2026-12):
+  raising the Rune essence miner to 1.5/s cuts idle Mind→Fire to about 53 min
+  (idle first ascension 13h25m → 12h27m) while clicking players barely change
+  (1 click/s 11h19m → 11h13m, 3/s and 6/s within a minute). Not applied yet.

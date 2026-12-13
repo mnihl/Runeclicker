@@ -25,6 +25,13 @@ public interface SkedpojkarConfig extends Config
 	)
 	String soundsSection = "sounds";
 
+	@ConfigSection(
+		name = "Party",
+		description = "What is shared with your RuneLite party",
+		position = 2
+	)
+	String partySection = "party";
+
 	@ConfigItem(
 		keyName = "chatMessagesEnabled",
 		name = "Show chat messages",
@@ -206,9 +213,58 @@ public interface SkedpojkarConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "collectionLogSound",
+		name = "Sound on new collection log slot",
+		description = "Play a sound when the game says a new item was added to your collection log"
+			+ " (needs the in-game collection log chat notification turned on)",
+		section = announcementsSection,
+		position = 17
+	)
+	default boolean collectionLogSound()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "questSound",
+		name = "Sound on quest complete",
+		description = "Play a sound when you complete a quest",
+		section = announcementsSection,
+		position = 18
+	)
+	default boolean questSound()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "combatTaskSound",
+		name = "Sound on combat task",
+		description = "Play a sound when you complete a combat achievement task",
+		section = announcementsSection,
+		position = 19
+	)
+	default boolean combatTaskSound()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "petAnnouncement",
+		name = "Announce pet drops",
+		description = "Sound and chat message when you get a pet",
+		section = announcementsSection,
+		position = 20
+	)
+	default boolean petAnnouncement()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "soundsEnabled",
 		name = "Enable sounds",
-		description = "Play .wav sound files from the skedpojkar-sounds folder in your .runelite directory",
+		description = "Play the plugin's sounds (your own .wav files in .runelite/skedpojkar-sounds replace the built-in ones)",
 		section = soundsSection,
 		position = 0
 	)
@@ -228,5 +284,18 @@ public interface SkedpojkarConfig extends Config
 	default int soundVolume()
 	{
 		return 25;
+	}
+
+	@ConfigItem(
+		keyName = "shareClickerScore",
+		name = "Share Runeclicker score",
+		description = "Send your Runeclicker rune tier and lifetime points to your RuneLite party"
+			+ " for the leaderboard in the Party tab. Only party members see it.",
+		section = partySection,
+		position = 0
+	)
+	default boolean shareClickerScore()
+	{
+		return true;
 	}
 }

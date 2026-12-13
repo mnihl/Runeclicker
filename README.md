@@ -35,11 +35,18 @@ see it). Every trigger has its own toggle in the plugin settings:
 | A secret phrase sequence arrives via PMs | `pm_sequence.wav` + chat message | on |
 | You enter a house lacking an ornate pool / jewellery box | chat message | on |
 | Your opened bank is worth under a threshold (default 1M) | chat message, once per session | on |
+| A new item is added to your collection log | `collection_log.wav` | on |
+| You complete a quest | `quest_complete.wav` | on |
+| You complete a combat achievement task | `combat_task.wav` | on |
+| You get a pet | `pet_drop.wav` + chat message | on |
 
 Level-up and your own death also print a chat message; the other sound
 triggers are sound-only.
 Clan triggers match the *type* of broadcast, never specific player names.
 Global settings: chat messages on/off, sounds on/off, volume (default 25).
+The collection log trigger needs the game's own collection log chat
+notification turned on (in-game settings). The Info tab has a sound picker
+with a Play button to hear any sound at your current volume.
 
 **Custom sounds:** every sound above is bundled and works out of the box. To
 replace one, drop a `.wav` file with that name into `~/.runelite/skedpojkar-sounds/` (Windows:
@@ -62,10 +69,11 @@ A sidebar button (orange spoon) opens a panel with tabs:
   [RUNECLICKER_DESIGN.md](RUNECLICKER_DESIGN.md).
 - **TTT** — tic-tac-toe against a simple AI (win > block > center > random)
 - **Facts** — random facts from a built-in pool
-- **Party** — multiplayer tic-tac-toe (see below)
+- **Party** — multiplayer tic-tac-toe and a Runeclicker leaderboard (see below)
 - **Ach.** — every achievement in the plugin (Runeclicker, in-game and
-  side-panel ones), with what you've unlocked on this character. Secret ones
-  stay hidden until earned.
+  side-panel ones), with what you've unlocked on this character and progress
+  on counted ones (e.g. "Toll dodger (3/10)"). Secret ones stay hidden until
+  earned.
 
 ### Party tic-tac-toe
 
@@ -77,6 +85,15 @@ the game. Someone who joins mid-game is sent the current board, and the game
 ends if one of its two players leaves. All party members need this version
 of the plugin or newer. Moves are relayed over RuneLite's official party websocket; a short delay
 before your own move appears is normal.
+
+### Party Runeclicker leaderboard
+
+The Party tab also ranks everyone in your party by Runeclicker lifetime
+points, with their rune tier. While you're logged in, your score is sent to
+the party every 30 seconds (and straight away to anyone who joins). Someone
+who logs out, leaves, or turns sharing off drops off the board after about 3
+minutes. Topping a board of two or more earns an achievement. Turn sharing off
+with **Share Runeclicker score** in the plugin settings (Party section).
 
 ## Bugs & feature requests
 
@@ -94,7 +111,10 @@ and whether you play on multiple computers.
 This plugin only reads game events, plays local sounds, prints local-only chat
 messages, and draws UI. It performs no input automation and never acts on the
 game. No triggers key on specific player names — clan announcements react to
-broadcast types only, in channels you are a member of.
+broadcast types only, in channels you are a member of. The only thing it
+sends anywhere is party data, and only while you're in a RuneLite party:
+tic-tac-toe moves and (unless turned off) your Runeclicker score, which only
+your party members receive.
 
 ---
 
@@ -107,7 +127,8 @@ Run [SkedpojkarPluginTest.java](src/test/java/com/skedpojkar/SkedpojkarPluginTes
 `main` method (VM option `-ea` required) to boot a RuneLite client with the
 plugin loaded. `./gradlew build` compiles and runs the unit tests without
 launching. The tests cover the rules (Runeclicker maths and saves, tic-tac-toe and party
-games, chat matching, the toll gate and house checks), not the UI. GitHub
+games, the party leaderboard, chat matching, the toll gate and house checks,
+the facts file and the achievement list), not the UI. GitHub
 Actions runs the same build on every push and pull request. To see how long each Runeclicker tier takes for a
 simulated player, run the `main` method of
 [RuneClickerSimulation.java](src/test/java/com/skedpojkar/clicker/RuneClickerSimulation.java).
@@ -118,6 +139,11 @@ Logs are in `~/.runelite/logs/client.log`, under `com.skedpojkar`.
 - Sepulchre floor 5 and Corrupted Gauntlet triggers — message matching is in
   place (both `GAMEMESSAGE` and `SPAM` types), wordings confirmed, but a live
   firing hasn't been observed
+- Collection log, quest and combat task triggers — wordings match what other
+  Plugin Hub plugins use, but a live firing hasn't been observed here
+- Pet trigger — wordings are from the OSRS wiki's Pet page, not yet seen live
+- Party leaderboard and party tic-tac-toe seats/sync — need two or three
+  clients in one party to confirm
 - Clan broadcast phrases are best-guess — verify against real broadcasts
 - Bank value uses GE prices, so untradeables count as 0
 
@@ -130,6 +156,7 @@ src/main/java/com/skedpojkar/
 ├── announce/
 │   ├── AnnouncementTriggers.java # @Subscribe event handlers → chat/sound
 │   ├── ClanBroadcast.java        # Classifies clan broadcasts by wording
+│   ├── GameMessage.java          # Classifies game messages (completions, collection log, pets)
 │   ├── HouseScan.java            # Is this a player-owned house, and is it lacking?
 │   ├── PmSequence.java           # Secret PM sequence progress
 │   └── TollGate.java             # Al Kharid toll gate crossing check
@@ -143,8 +170,11 @@ src/main/java/com/skedpojkar/
 │   ├── Sound.java                # Enum of sounds → expected .wav file names
 │   └── SoundEngine.java          # Bundled + user sounds, playback via AudioPlayer
 ├── multiplayer/
+│   ├── ClickerLeaderboard.java   # Party leaderboard ranking rules
+│   ├── PartyClickerScore.java    # The score message relayed between party members
 │   ├── PartyGame.java            # Party game rules: board, seats, late-joiner sync
 │   ├── PartyGameMessage.java     # The message relayed between party members
+│   ├── PartyLeaderboard.java     # Party send/receive, feeds ClickerLeaderboard
 │   ├── PartyTicTacToe.java       # Party send/receive, feeds PartyGame
 │   └── TicTacToeRules.java       # Win/draw/turn rules, shared with the solo tab
 └── panel/
@@ -152,6 +182,10 @@ src/main/java/com/skedpojkar/
     ├── *Panel.java               # One class per tab, plain Java Swing
     ├── RuneButton.java           # Runeclicker's animated rune
     └── CritFirePane.java         # Runeclicker's crit fire effect
+
+src/main/resources/com/skedpojkar/
+├── facts.txt                     # The Facts tab's pool, one fact per line
+└── sound/*.wav                   # Bundled sounds (mono, 22.05 kHz, 16-bit PCM)
 ```
 
 ### Recipes for common extensions
@@ -184,8 +218,14 @@ instead of an always-open board. The rules live in `PartyGame` (tested in
 PNGs from it (16x16 to `src/main/resources/com/skedpojkar/icon.png` for the
 sidebar, 48x48 root-level `icon.png` for the Plugin Hub listing).
 
-**Grow the facts pool:** edit the array in `FactsPanel`, or move it to a
-bundled resource file read via `getResourceAsStream`.
+**Grow the facts pool:** add a line to
+`src/main/resources/com/skedpojkar/facts.txt` (one fact per line, `#` for
+comments). `FactsTest` checks the file loads and no fact is too long.
+
+**Add an achievement:** add an entry to the `Achievement` enum with its group;
+give it a count (last argument) if it should take several occurrences, and
+mention that number in its description. Call `achievements.unlock(...)` or
+`achievements.count(...)` where it happens. The Ach. tab picks it up.
 
 ### Releasing an update
 

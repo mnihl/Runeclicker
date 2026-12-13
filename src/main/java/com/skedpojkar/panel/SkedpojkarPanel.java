@@ -1,7 +1,9 @@
 package com.skedpojkar.panel;
 
 import com.skedpojkar.SkedpojkarConfig;
+import com.skedpojkar.multiplayer.PartyLeaderboard;
 import com.skedpojkar.multiplayer.PartyTicTacToe;
+import com.skedpojkar.sound.SoundEngine;
 import java.awt.BorderLayout;
 import javax.swing.JTabbedPane;
 import lombok.Getter;
@@ -42,23 +44,25 @@ public class SkedpojkarPanel extends PluginPanel
 
 	public SkedpojkarPanel(SkedpojkarConfig config, ConfigManager configManager, Client client,
 		ClientThread clientThread, ItemManager itemManager, PartyTicTacToe partyTicTacToe,
-		com.skedpojkar.achievements.AchievementManager achievements)
+		PartyLeaderboard leaderboard, com.skedpojkar.achievements.AchievementManager achievements,
+		SoundEngine soundEngine)
 	{
 		super(false);
 		setLayout(new BorderLayout());
 
-		runeClickerPanel = new RuneClickerPanel(config, configManager, client, clientThread, itemManager, achievements);
+		runeClickerPanel = new RuneClickerPanel(config, configManager, client, clientThread, itemManager,
+			achievements, leaderboard);
 		achievementsPanel = new AchievementsPanel(achievements);
 
 		JTabbedPane tabs = new JTabbedPane();
 		// Small clean font + short titles to keep the tab strip compact in the
 		// 225px sidebar (the RuneLite look wraps extra tabs into even rows)
 		tabs.setFont(new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.PLAIN, 11));
-		tabs.addTab("Info", new WelcomePanel());
+		tabs.addTab("Info", new WelcomePanel(config, soundEngine));
 		tabs.addTab("Clicker", runeClickerPanel);
 		tabs.addTab("TTT", new TicTacToePanel(achievements));
 		tabs.addTab("Facts", new FactsPanel(achievements));
-		tabs.addTab("Party", new MultiplayerPanel(partyTicTacToe));
+		tabs.addTab("Party", new MultiplayerPanel(partyTicTacToe, leaderboard));
 		tabs.addTab("Ach.", null, achievementsPanel, "Achievements");
 
 		add(tabs, BorderLayout.CENTER);

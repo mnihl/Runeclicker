@@ -54,10 +54,6 @@ public class AnnouncementTriggers
 	private static final long PVP_KILL_SOUND_DELAY_MS = 2_000L;
 	private static final int PVP_ZERO_HIT_CHANCE_PERCENT = 30;
 
-	// Wordings confirmed in-game 2026-07-11
-	private static final String SEPULCHRE_FLOOR_5_MESSAGE = "You have completed Floor 5 of the Hallowed Sepulchre";
-	private static final String GAUNTLET_MESSAGE = "Corrupted challenge duration";
-
 	// The secret PM sequence: these phrases must arrive in this order as private
 	// messages (each its own PM, exact match, case-insensitive) to trigger the
 	// reaction. Hardcoded on purpose.
@@ -150,7 +146,7 @@ public class AnnouncementTriggers
 
 		if (hitsplat.getAmount() == 0)
 		{
-			achievements.count(Achievement.WHIFF_MASTER, 25);
+			achievements.count(Achievement.WHIFF_MASTER);
 			if (config.pvpZeroHitSound() && random.nextInt(100) < PVP_ZERO_HIT_CHANCE_PERCENT)
 			{
 				soundEngine.play(Sound.PVP_ZERO_HIT);
@@ -182,7 +178,7 @@ public class AnnouncementTriggers
 		Long lastHit = key == null ? null : lastPvpHit.remove(key);
 		if (lastHit != null && System.currentTimeMillis() - lastHit < KILL_ATTRIBUTION_WINDOW_MS)
 		{
-			achievements.count(Achievement.PVP_MENACE, 10);
+			achievements.count(Achievement.PVP_MENACE);
 			if (config.pvpKillSound())
 			{
 				soundEngine.play(Sound.PVP_KILL, PVP_KILL_SOUND_DELAY_MS);
@@ -201,22 +197,7 @@ public class AnnouncementTriggers
 			// messages (Sepulchre, Gauntlet) often arrive as SPAM, not GAMEMESSAGE
 			case GAMEMESSAGE:
 			case SPAM:
-				if (message.startsWith(SEPULCHRE_FLOOR_5_MESSAGE))
-				{
-					achievements.unlock(Achievement.FLOOR_5_ENJOYER);
-					if (config.sepulchreSound())
-					{
-						soundEngine.play(Sound.SEPULCHRE_FLOOR_5);
-					}
-				}
-				else if (message.startsWith(GAUNTLET_MESSAGE))
-				{
-					achievements.unlock(Achievement.CORRUPTED);
-					if (config.goodJobSound())
-					{
-						soundEngine.play(Sound.GOOD_JOB);
-					}
-				}
+				handleGameMessage(message);
 				break;
 
 			// System broadcasts in the clan channel (kills, deaths, drops, ...).
@@ -242,6 +223,52 @@ public class AnnouncementTriggers
 
 			default:
 				break;
+		}
+	}
+
+	/** Game messages about your own character: completions, collection log, pets. */
+	private void handleGameMessage(String message)
+	{
+		switch (GameMessage.classify(message))
+		{
+			case SEPULCHRE_FLOOR_5:
+				achievements.unlock(Achievement.FLOOR_5_ENJOYER);
+				playIf(config.sepulchreSound(), Sound.SEPULCHRE_FLOOR_5);
+				break;
+			case CORRUPTED_GAUNTLET:
+				achievements.unlock(Achievement.CORRUPTED);
+				playIf(config.goodJobSound(), Sound.GOOD_JOB);
+				break;
+			case COLLECTION_LOG:
+				achievements.count(Achievement.COLLECTOR);
+				playIf(config.collectionLogSound(), Sound.COLLECTION_LOG);
+				break;
+			case QUEST_COMPLETE:
+				achievements.count(Achievement.QUESTER);
+				playIf(config.questSound(), Sound.QUEST_COMPLETE);
+				break;
+			case COMBAT_TASK:
+				achievements.count(Achievement.TASKMASTER);
+				playIf(config.combatTaskSound(), Sound.COMBAT_TASK);
+				break;
+			case PET:
+				achievements.unlock(Achievement.FUNNY_FEELING);
+				if (config.petAnnouncement())
+				{
+					announce("PET DROP! Screenshot it before you forget.");
+					soundEngine.play(Sound.PET_DROP);
+				}
+				break;
+			default:
+				break;
+		}
+	}
+
+	private void playIf(boolean enabled, Sound sound)
+	{
+		if (enabled)
+		{
+			soundEngine.play(sound);
 		}
 	}
 
@@ -309,7 +336,7 @@ public class AnnouncementTriggers
 			return;
 		}
 
-		achievements.count(Achievement.TOLL_DODGER, 10);
+		achievements.count(Achievement.TOLL_DODGER);
 		if (config.goodJobSound())
 		{
 			soundEngine.play(Sound.GOOD_JOB);

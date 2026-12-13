@@ -1,8 +1,15 @@
 package com.skedpojkar.panel;
 
+import com.skedpojkar.SkedpojkarConfig;
+import com.skedpojkar.sound.Sound;
+import com.skedpojkar.sound.SoundEngine;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.Font;
+import javax.swing.DefaultListCellRenderer;
+import javax.swing.JComboBox;
+import javax.swing.JList;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -20,7 +27,7 @@ public class WelcomePanel extends JPanel
 {
 	private static final String ISSUES_URL = "https://github.com/mnihl/Skedpojkar-plugin/issues";
 
-	public WelcomePanel()
+	public WelcomePanel(SkedpojkarConfig config, SoundEngine soundEngine)
 	{
 		setLayout(new BorderLayout());
 
@@ -36,11 +43,13 @@ public class WelcomePanel extends JPanel
 		text(content, "Sounds and/or chat messages for in-game events: your level-ups"
 			+ " and deaths, PvP hits and kills, clan broadcasts (kills, deaths, drops),"
 			+ " Hallowed Sepulchre floor 5, the Corrupted Gauntlet, passing the"
-			+ " Al Kharid gate, and more. Every trigger has its own toggle in the"
+			+ " Al Kharid gate, new collection log slots, quests, combat tasks,"
+			+ " pets, and more. Every trigger has its own toggle in the"
 			+ " plugin settings.");
 		text(content, "Sounds work out of the box. To replace one, drop an uncompressed"
 			+ " PCM .wav with the right name into .runelite/skedpojkar-sounds/ — the"
 			+ " folder and a README listing the names are created automatically.");
+		soundTester(content, config, soundEngine);
 
 		header(content, "Runeclicker");
 		text(content, "A runecrafting idle clicker. Click the rune to craft, buy"
@@ -52,11 +61,13 @@ public class WelcomePanel extends JPanel
 			+ " can afford. Progress is saved per character and"
 			+ " only accrues while you're logged in — no offline gains.");
 
-		header(content, "Tic-tac-toe");
-		text(content, "TTT: play against a simple AI. Party: play a friend for real —"
-			+ " you both install this plugin and join the same party (the built-in"
-			+ " Party plugin, same passphrase). Whoever moves first is X, the next"
-			+ " player to move is O; anyone else in the party watches.");
+		header(content, "Tic-tac-toe & party");
+		text(content, "TTT: play against a simple AI. Party: play a friend for real"
+			+ " and compare Runeclicker progress on a leaderboard. Everyone installs"
+			+ " this plugin and joins the same party (the built-in Party plugin, same"
+			+ " passphrase). Whoever moves first is X, the next player to move is O;"
+			+ " anyone else in the party watches. Sharing your score can be turned"
+			+ " off in the plugin settings.");
 
 		header(content, "Achievements");
 		text(content, "Earned across the whole plugin — Runeclicker, in-game events"
@@ -80,6 +91,42 @@ public class WelcomePanel extends JPanel
 			JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
 		scroll.setBorder(BorderFactory.createEmptyBorder());
 		add(scroll, BorderLayout.CENTER);
+	}
+
+	/** A sound picker and Play button, to hear a sound (and the volume) without waiting for it to trigger. */
+	private static void soundTester(JPanel parent, SkedpojkarConfig config, SoundEngine soundEngine)
+	{
+		JComboBox<Sound> picker = new JComboBox<>(Sound.values());
+		picker.setRenderer(new DefaultListCellRenderer()
+		{
+			@Override
+			public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+				boolean isSelected, boolean cellHasFocus)
+			{
+				String name = value instanceof Sound ? ((Sound) value).getFileNames()[0].replace(".wav", "") : "";
+				return super.getListCellRendererComponent(list, name, index, isSelected, cellHasFocus);
+			}
+		});
+		JButton play = new JButton("Play");
+		play.setToolTipText("Uses your volume setting and any replacement file");
+		play.addActionListener(e ->
+		{
+			if (!config.soundsEnabled() || config.soundVolume() <= 0)
+			{
+				play.setToolTipText("Sounds are off (or volume 0) in the plugin settings");
+				return;
+			}
+			soundEngine.play((Sound) picker.getSelectedItem());
+		});
+
+		JPanel row = new JPanel(new BorderLayout(4, 0));
+		row.setOpaque(false);
+		row.setAlignmentX(Component.LEFT_ALIGNMENT);
+		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
+		row.add(picker, BorderLayout.CENTER);
+		row.add(play, BorderLayout.EAST);
+		parent.add(row);
+		parent.add(Box.createVerticalStrut(8));
 	}
 
 	private static void header(JPanel parent, String title)

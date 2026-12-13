@@ -8,7 +8,6 @@ import lombok.RequiredArgsConstructor;
  * The enum name is the persisted id — rename entries and everyone loses them.
  */
 @Getter
-@RequiredArgsConstructor
 public enum Achievement
 {
 	POINTS_10K(Group.RUNECLICKER, "Pocket change", "Earn 10,000 lifetime Runeclicker points", false),
@@ -28,17 +27,22 @@ public enum Achievement
 	BIG_SPENDER(Group.RUNECLICKER, "Big spender", "Own 50 of a single upgrade", false),
 	FULLY_ATTUNED(Group.RUNECLICKER, "Fully attuned", "Buy Runespan attunement three times", false),
 
-	TOLL_DODGER(Group.IN_GAME, "Toll dodger", "Pass the Al Kharid gate 10 times", false),
+	TOLL_DODGER(Group.IN_GAME, "Toll dodger", "Pass the Al Kharid gate 10 times", false, 10),
 	FLOOR_5_ENJOYER(Group.IN_GAME, "Floor 5 enjoyer", "Complete floor 5 of the Hallowed Sepulchre", false),
 	CORRUPTED(Group.IN_GAME, "Corrupted", "Complete the Corrupted Gauntlet", false),
-	PVP_MENACE(Group.IN_GAME, "PvP menace", "Defeat 10 players", false),
-	WHIFF_MASTER(Group.IN_GAME, "Whiff master", "Hit 25 zeroes on other players", false),
+	PVP_MENACE(Group.IN_GAME, "PvP menace", "Defeat 10 players", false, 10),
+	WHIFF_MASTER(Group.IN_GAME, "Whiff master", "Hit 25 zeroes on other players", false, 25),
 	HOMEOWNERS_SHAME(Group.IN_GAME, "Homeowner's shame", "Get judged for your house amenities", false),
 	BROKIE_CERTIFIED(Group.IN_GAME, "Brokie certified", "Receive the low bank value warning", false),
 	THE_SEQUENCE(Group.IN_GAME, "The sequence", "You know what you did", true),
+	COLLECTOR(Group.IN_GAME, "Collector", "Fill 10 new collection log slots", false, 10),
+	QUESTER(Group.IN_GAME, "Quest cape when?", "Complete 5 quests", false, 5),
+	TASKMASTER(Group.IN_GAME, "Taskmaster", "Complete 10 combat achievement tasks", false, 10),
+	FUNNY_FEELING(Group.IN_GAME, "Funny feeling", "Get a pet drop", false),
 	TACTICIAN(Group.SIDE_PANEL, "Tactician", "Beat the tic-tac-toe AI", false),
-	UNDEFEATED(Group.SIDE_PANEL, "Undefeated", "Win 5 party tic-tac-toe games", false),
-	SCHOLAR(Group.SIDE_PANEL, "Scholar", "Read 50 facts", false);
+	UNDEFEATED(Group.SIDE_PANEL, "Undefeated", "Win 5 party tic-tac-toe games", false, 5),
+	PARTY_CHAMPION(Group.SIDE_PANEL, "Party champion", "Top the party Runeclicker leaderboard (2+ players)", false),
+	SCHOLAR(Group.SIDE_PANEL, "Scholar", "Read 50 facts", false, 50);
 
 	/** Where an achievement is earned, used to group the achievements tab. */
 	@Getter
@@ -56,4 +60,26 @@ public enum Achievement
 	private final String displayName;
 	private final String description;
 	private final boolean secret;
+	/** How many times it must happen before it unlocks; 1 for one-off achievements. */
+	private final int needed;
+
+	Achievement(Group group, String displayName, String description, boolean secret)
+	{
+		this(group, displayName, description, secret, 1);
+	}
+
+	Achievement(Group group, String displayName, String description, boolean secret, int needed)
+	{
+		this.group = group;
+		this.displayName = displayName;
+		this.description = description;
+		this.secret = secret;
+		this.needed = needed;
+	}
+
+	/** Whether this achievement counts occurrences (and so has progress to show). */
+	public boolean isCounted()
+	{
+		return needed > 1;
+	}
 }

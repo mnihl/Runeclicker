@@ -158,7 +158,7 @@ public class PartyTicTacToe
 		}
 		if (wonNow)
 		{
-			achievements.count(Achievement.UNDEFEATED, 5);
+			achievements.count(Achievement.UNDEFEATED);
 		}
 		notifyBoardChanged();
 	}
