@@ -53,9 +53,6 @@ public class SkedpojkarPlugin extends Plugin
 	private net.runelite.api.Client client;
 
 	@Inject
-	private net.runelite.client.callback.ClientThread clientThread;
-
-	@Inject
 	private SkedpojkarConfig config;
 
 	@Inject
@@ -86,7 +83,7 @@ public class SkedpojkarPlugin extends Plugin
 		wsClient.registerMessage(PartyClickerScore.class);
 		executor.execute(soundEngine::init);
 
-		panel = new SkedpojkarPanel(config, configManager, client, clientThread, itemManager,
+		panel = new SkedpojkarPanel(config, configManager, client, itemManager,
 			partyTicTacToe, partyLeaderboard, achievementManager, soundEngine);
 		navButton = NavigationButton.builder()
 			.tooltip("Skedpojkar")

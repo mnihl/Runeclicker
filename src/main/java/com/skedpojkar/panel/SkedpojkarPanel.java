@@ -8,7 +8,6 @@ import java.awt.BorderLayout;
 import javax.swing.JTabbedPane;
 import lombok.Getter;
 import net.runelite.api.Client;
-import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.PluginPanel;
@@ -43,14 +42,14 @@ public class SkedpojkarPanel extends PluginPanel
 	}
 
 	public SkedpojkarPanel(SkedpojkarConfig config, ConfigManager configManager, Client client,
-		ClientThread clientThread, ItemManager itemManager, PartyTicTacToe partyTicTacToe,
+		ItemManager itemManager, PartyTicTacToe partyTicTacToe,
 		PartyLeaderboard leaderboard, com.skedpojkar.achievements.AchievementManager achievements,
 		SoundEngine soundEngine)
 	{
 		super(false);
 		setLayout(new BorderLayout());
 
-		runeClickerPanel = new RuneClickerPanel(config, configManager, client, clientThread, itemManager,
+		runeClickerPanel = new RuneClickerPanel(config, configManager, client, itemManager,
 			achievements, leaderboard);
 		achievementsPanel = new AchievementsPanel(achievements);
 

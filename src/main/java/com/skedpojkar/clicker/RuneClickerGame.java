@@ -242,7 +242,6 @@ public class RuneClickerGame
 	private double lifetimePoints;
 	private long totalClicks;
 	private int totalPrestiges;
-	private long milestoneMask;
 	private long goldenSeen;
 	private long goldenCaught;
 	private long critCount;
@@ -912,7 +911,6 @@ public class RuneClickerGame
 		lifetimePoints = 0;
 		totalClicks = 0;
 		totalPrestiges = 0;
-		milestoneMask = 0;
 		goldenSeen = 0;
 		goldenCaught = 0;
 		critCount = 0;
@@ -954,7 +952,7 @@ public class RuneClickerGame
 		return STATE_VERSION + "|" + tier + "|" + points + "|" + ascensions
 			+ "|" + pouchLevel + "|" + (daeyaltOwned ? "1" : "0") + "|" + joinCounts(upgradeCounts)
 			+ "|" + lifetimePoints + "|" + totalClicks + "|" + totalPrestiges
-			+ "|" + milestoneMask + "|" + joinCounts(perkCounts)
+			+ "|0|" + joinCounts(perkCounts) // field 10 is unused (was milestones), kept for the save layout
 			+ "|" + goldenSeen + "|" + goldenCaught + "|" + critCount
 			+ "|" + synergyMask() + "|" + buildingUpgradeMask;
 	}
@@ -996,7 +994,7 @@ public class RuneClickerGame
 				lifetimePoints = Double.parseDouble(parts[7]);
 				totalClicks = Long.parseLong(parts[8]);
 				totalPrestiges = Integer.parseInt(parts[9]);
-				milestoneMask = Long.parseLong(parts[10]);
+				Long.parseLong(parts[10]); // unused since v6; still checked so a corrupt save is caught
 				parseCounts(parts[11], perkCounts);
 			}
 			else
@@ -1005,7 +1003,6 @@ public class RuneClickerGame
 				lifetimePoints = points;
 				totalClicks = 0;
 				totalPrestiges = tier + ascensions;
-				milestoneMask = 0;
 				Arrays.fill(perkCounts, 0);
 			}
 			goldenSeen = version >= 3 ? Long.parseLong(parts[12]) : 0;

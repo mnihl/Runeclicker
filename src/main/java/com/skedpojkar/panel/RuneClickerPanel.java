@@ -42,11 +42,9 @@ import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
 import javax.swing.Timer;
 import lombok.extern.slf4j.Slf4j;
-import net.runelite.api.ChatMessageType;
 import net.runelite.api.GameState;
 import net.runelite.api.Client;
 import net.runelite.api.gameval.ItemID;
-import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ColorScheme;
@@ -134,7 +132,6 @@ public class RuneClickerPanel extends JPanel
 	private final SkedpojkarConfig config;
 	private final ConfigManager configManager;
 	private final Client client;
-	private final ClientThread clientThread;
 	private final ItemManager itemManager;
 	private final AchievementManager achievements;
 	private final PartyLeaderboard leaderboard;
@@ -176,49 +173,32 @@ public class RuneClickerPanel extends JPanel
 	private final NewsTicker newsTicker = new NewsTicker();
 	private final BuildingStrip buildingStrip = new BuildingStrip(UPGRADE_NAMES);
 	private final IncomeGraph incomeGraph = new IncomeGraph();
-	private final JButton[] upgradeButtons = new JButton[UPGRADE_NAMES.length];
-	private final JLabel[] upgradeLabels = new JLabel[UPGRADE_NAMES.length];
-	private final JLabel[] upgradeIconLabels = new JLabel[UPGRADE_NAMES.length];
-	private final JPanel[] upgradeRows = new JPanel[UPGRADE_NAMES.length];
+	// Shop: every row (for disabling them all when logged out) and the
+	// foldable sections. The rows are filled in the constructor.
+	private final List<ShopRow> allShopRows = new ArrayList<>();
+	private final ShopRow[] upgradeRows = new ShopRow[UPGRADE_NAMES.length];
+	private final ShopRow[] buildingUpgradeRows = new ShopRow[UPGRADE_NAMES.length * BUILDING_UPGRADES_PER_BUILDING];
+	private final ShopRow[] synergyRows = new ShopRow[SYNERGY_NAMES.length];
+	private final ShopRow[] perkRows = new ShopRow[PERK_NAMES.length];
+	private ShopSection upgradeSection;
+	private ShopSection buildingUpgradeSection;
+	private ShopSection synergySection;
+	private ShopSection perkSection;
+	private ShopRow pouchRow;
+	private ShopRow daeyaltRow;
 	private final JLabel lockedHintLabel = new JLabel();
-	// Shop sections fold away when their header is clicked, to keep the long
-	// shop manageable in the narrow sidebar. Not saved: all open on start.
-	private final JLabel upgradeHeaderLabel = new JLabel();
-	private boolean upgradesExpanded = true;
-	private boolean buildingUpgradesExpanded = true;
-	private boolean synergiesExpanded = true;
-	private boolean perksExpanded = true;
-	// Building upgrades, indexed building * BUILDING_UPGRADES_PER_BUILDING + k
-	private final JLabel buildingUpgradeHeaderLabel = new JLabel();
-	private final JButton[] buildingUpgradeButtons = new JButton[UPGRADE_NAMES.length * BUILDING_UPGRADES_PER_BUILDING];
-	private final JLabel[] buildingUpgradeLabels = new JLabel[buildingUpgradeButtons.length];
-	private final JPanel[] buildingUpgradeRows = new JPanel[buildingUpgradeButtons.length];
-	private final JLabel synergyHeaderLabel = new JLabel();
-	private final JButton[] synergyButtons = new JButton[SYNERGY_NAMES.length];
-	private final JLabel[] synergyLabels = new JLabel[SYNERGY_NAMES.length];
-	private final JPanel[] synergyRows = new JPanel[SYNERGY_NAMES.length];
 	private int talismanIconTier = -1;
-	private final JButton pouchButton = new JButton("Buy");
-	private final JLabel pouchLabel = new JLabel();
-	private final JLabel pouchIconLabel = new JLabel();
 	private int pouchIconLevel = -1;
-	private final JButton daeyaltButton = new JButton();
-	private final JLabel daeyaltLabel = new JLabel();
 	private final JButton prestigeButton = new JButton();
-	private final JLabel perkHeaderLabel = new JLabel();
-	private final JButton[] perkButtons = new JButton[PERK_NAMES.length];
-	private final JLabel[] perkLabels = new JLabel[PERK_NAMES.length];
-	private final JPanel[] perkRows = new JPanel[PERK_NAMES.length];
 	private final JLabel statsLabel = new JLabel();
 
 	public RuneClickerPanel(SkedpojkarConfig config, ConfigManager configManager, Client client,
-		ClientThread clientThread, ItemManager itemManager, AchievementManager achievements,
+		ItemManager itemManager, AchievementManager achievements,
 		PartyLeaderboard leaderboard)
 	{
 		this.config = config;
 		this.configManager = configManager;
 		this.client = client;
-		this.clientThread = clientThread;
 		this.itemManager = itemManager;
 		this.achievements = achievements;
 		this.leaderboard = leaderboard;
@@ -273,24 +253,15 @@ public class RuneClickerPanel extends JPanel
 		}
 		shop.add(buildingStrip);
 		shop.add(Box.createVerticalStrut(4));
-		upgradeHeaderLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-		upgradeHeaderLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 2, 0));
-		upgradeHeaderLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-		makeSectionToggle(upgradeHeaderLabel, () -> upgradesExpanded = !upgradesExpanded);
-		shop.add(upgradeHeaderLabel);
+		upgradeSection = new ShopSection(shop, 0);
 		for (int i = 0; i < UPGRADE_NAMES.length; i++)
 		{
 			final int idx = i;
-			upgradeButtons[i] = new JButton("Buy");
-			upgradeButtons[i].setToolTipText("<html>Shift-click: buy up to " + BULK_BUY_COUNT
-				+ "<br>Ctrl-click: buy as many as you can afford</html>");
-			upgradeButtons[i].addActionListener(e -> buyUpgrade(idx,
+			upgradeRows[i] = new ShopRow(shop, UPGRADE_ICON_IDS[i], e -> buyUpgrade(idx,
 				(e.getModifiers() & java.awt.event.ActionEvent.SHIFT_MASK) != 0,
 				(e.getModifiers() & java.awt.event.ActionEvent.CTRL_MASK) != 0));
-			upgradeLabels[i] = new JLabel();
-			upgradeIconLabels[i] = itemIconLabel(UPGRADE_ICON_IDS[i]);
-			upgradeRows[i] = shopRow(upgradeIconLabels[i], upgradeLabels[i], upgradeButtons[i]);
-			shop.add(upgradeRows[i]);
+			upgradeRows[i].button.setToolTipText("<html>Shift-click: buy up to " + BULK_BUY_COUNT
+				+ "<br>Ctrl-click: buy as many as you can afford</html>");
 		}
 		// Teaser for the next building the current rune tier doesn't sell yet
 		lockedHintLabel.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
@@ -298,67 +269,36 @@ public class RuneClickerPanel extends JPanel
 		lockedHintLabel.setBorder(BorderFactory.createEmptyBorder(2, 0, 4, 0));
 		lockedHintLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 		shop.add(lockedHintLabel);
-		pouchIconLabel.setPreferredSize(new Dimension(SHOP_ICON_SIZE + 2, SHOP_ICON_SIZE + 2));
-		pouchButton.addActionListener(e -> buyPouch());
-		shop.add(shopRow(pouchIconLabel, pouchLabel, pouchButton));
-		daeyaltButton.addActionListener(e -> onDaeyaltButton());
-		shop.add(shopRow(itemIconLabel(ItemID.DAEYALT_SHARD), daeyaltLabel, daeyaltButton));
+		pouchRow = new ShopRow(shop, POUCH_ICON_IDS[0], e -> buyPouch());
+		daeyaltRow = new ShopRow(shop, ItemID.DAEYALT_SHARD, e -> onDaeyaltButton());
 
-		// Building upgrades: one-off doublings. Like synergies, a row only shows
-		// while it can be bought; owned ones are counted in the header.
-		buildingUpgradeHeaderLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-		buildingUpgradeHeaderLabel.setBorder(BorderFactory.createEmptyBorder(8, 0, 2, 0));
-		buildingUpgradeHeaderLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-		makeSectionToggle(buildingUpgradeHeaderLabel, () -> buildingUpgradesExpanded = !buildingUpgradesExpanded);
-		shop.add(buildingUpgradeHeaderLabel);
+		// Building upgrades and synergies are one-off purchases: a row only shows
+		// while it can be bought, and owned ones are counted in the header
+		buildingUpgradeSection = new ShopSection(shop, 8);
 		for (int b = 1; b < UPGRADE_NAMES.length; b++)
 		{
 			for (int k = 0; k < BUILDING_UPGRADES_PER_BUILDING; k++)
 			{
 				final int building = b;
 				final int upgrade = k;
-				int idx = b * BUILDING_UPGRADES_PER_BUILDING + k;
-				buildingUpgradeButtons[idx] = new JButton("Buy");
-				buildingUpgradeButtons[idx].addActionListener(e -> buyBuildingUpgrade(building, upgrade));
-				buildingUpgradeLabels[idx] = new JLabel();
-				buildingUpgradeRows[idx] = shopRow(itemIconLabel(UPGRADE_ICON_IDS[b]),
-					buildingUpgradeLabels[idx], buildingUpgradeButtons[idx]);
-				shop.add(buildingUpgradeRows[idx]);
+				buildingUpgradeRows[b * BUILDING_UPGRADES_PER_BUILDING + k] = new ShopRow(shop,
+					UPGRADE_ICON_IDS[b], e -> buyBuildingUpgrade(building, upgrade));
 			}
 		}
-
-		// Synergies: one-off purchases. A row only shows while it can be bought;
-		// owned ones collapse into the header's count and tooltip.
-		synergyHeaderLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-		synergyHeaderLabel.setBorder(BorderFactory.createEmptyBorder(8, 0, 2, 0));
-		synergyHeaderLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-		makeSectionToggle(synergyHeaderLabel, () -> synergiesExpanded = !synergiesExpanded);
-		shop.add(synergyHeaderLabel);
+		synergySection = new ShopSection(shop, 8);
 		for (int i = 0; i < SYNERGY_NAMES.length; i++)
 		{
 			final int idx = i;
-			synergyButtons[i] = new JButton("Buy");
-			synergyButtons[i].addActionListener(e -> buySynergy(idx));
-			synergyLabels[i] = new JLabel();
 			int iconId = i == SYNERGY_CLICK ? ItemID.AIR_TALISMAN : UPGRADE_ICON_IDS[SYNERGY_TARGETS[i]];
-			synergyRows[i] = shopRow(itemIconLabel(iconId), synergyLabels[i], synergyButtons[i]);
-			shop.add(synergyRows[i]);
+			synergyRows[i] = new ShopRow(shop, iconId, e -> buySynergy(idx));
 		}
 
 		// Runespan perks (hidden until the first ascension)
-		perkHeaderLabel.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-		perkHeaderLabel.setBorder(BorderFactory.createEmptyBorder(8, 0, 2, 0));
-		perkHeaderLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
-		makeSectionToggle(perkHeaderLabel, () -> perksExpanded = !perksExpanded);
-		shop.add(perkHeaderLabel);
+		perkSection = new ShopSection(shop, 8);
 		for (int i = 0; i < PERK_NAMES.length; i++)
 		{
 			final int idx = i;
-			perkButtons[i] = new JButton("Buy");
-			perkButtons[i].addActionListener(e -> buyPerk(idx));
-			perkLabels[i] = new JLabel();
-			perkRows[i] = shopRow(itemIconLabel(PERK_ICON_IDS[i]), perkLabels[i], perkButtons[i]);
-			shop.add(perkRows[i]);
+			perkRows[i] = new ShopRow(shop, PERK_ICON_IDS[i], e -> buyPerk(idx));
 		}
 
 		// Stats at the bottom of the shop, under a graph of the last hour's income
@@ -420,52 +360,72 @@ public class RuneClickerPanel extends JPanel
 		saveState();
 	}
 
-	/** Makes a section header clickable: a click runs {@code toggle} and redraws. */
-	private void makeSectionToggle(JLabel header, Runnable toggle)
+	/** A foldable shop section's header: click it to show or hide its rows. */
+	private final class ShopSection
 	{
-		header.setCursor(new java.awt.Cursor(java.awt.Cursor.HAND_CURSOR));
-		header.addMouseListener(new java.awt.event.MouseAdapter()
+		final JLabel header = new JLabel();
+		boolean expanded = true;
+
+		ShopSection(JPanel shop, int topGap)
 		{
-			@Override
-			public void mouseClicked(java.awt.event.MouseEvent e)
+			header.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+			header.setBorder(BorderFactory.createEmptyBorder(topGap, 0, 2, 0));
+			header.setAlignmentX(Component.LEFT_ALIGNMENT);
+			header.setCursor(new java.awt.Cursor(java.awt.Cursor.HAND_CURSOR));
+			header.addMouseListener(new java.awt.event.MouseAdapter()
 			{
-				toggle.run();
-				refreshUi();
-			}
-		});
-	}
-
-	/** The arrow in front of a foldable section header. */
-	private static String arrow(boolean expanded)
-	{
-		return expanded ? "▼ " : "▶ ";
-	}
-
-	private JPanel shopRow(JLabel iconLabel, JLabel label, JButton button)
-	{
-		JPanel row = new JPanel(new BorderLayout(4, 0));
-		row.setOpaque(false);
-		row.setAlignmentX(Component.LEFT_ALIGNMENT);
-		row.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
-		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 66));
-		label.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
-		button.setMargin(new Insets(2, 6, 2, 6));
-		if (iconLabel != null)
-		{
-			row.add(iconLabel, BorderLayout.WEST);
+				@Override
+				public void mouseClicked(java.awt.event.MouseEvent e)
+				{
+					expanded = !expanded;
+					refreshUi();
+				}
+			});
+			shop.add(header);
 		}
-		row.add(label, BorderLayout.CENTER);
-		row.add(button, BorderLayout.EAST);
-		return row;
+
+		/** "▼ title", plus how many rows are waiting while it's folded. */
+		void setTitle(String title, int toBuy)
+		{
+			header.setText(html((expanded ? "▼ " : "▶ ") + title
+				+ (!expanded && toBuy > 0 ? " (" + toBuy + " to buy)" : "")));
+		}
 	}
 
-	/** A small item-sprite label for a shop row. */
-	private JLabel itemIconLabel(int itemId)
+	/** One shop row: an item icon, a two-line description and a Buy button. */
+	private final class ShopRow
 	{
-		JLabel label = new JLabel();
-		label.setPreferredSize(new Dimension(SHOP_ICON_SIZE + 2, SHOP_ICON_SIZE + 2));
-		setItemIcon(label, itemId);
-		return label;
+		final JLabel icon = new JLabel();
+		final JLabel label = new JLabel();
+		final JButton button = new JButton("Buy");
+		final JPanel panel = new JPanel(new BorderLayout(4, 0));
+
+		ShopRow(JPanel shop, int iconItemId, java.awt.event.ActionListener onBuy)
+		{
+			icon.setPreferredSize(new Dimension(SHOP_ICON_SIZE + 2, SHOP_ICON_SIZE + 2));
+			setItemIcon(icon, iconItemId);
+			label.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
+			button.setMargin(new Insets(2, 6, 2, 6));
+			button.addActionListener(onBuy);
+			panel.setOpaque(false);
+			panel.setAlignmentX(Component.LEFT_ALIGNMENT);
+			panel.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
+			panel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 66));
+			panel.add(icon, BorderLayout.WEST);
+			panel.add(label, BorderLayout.CENTER);
+			panel.add(button, BorderLayout.EAST);
+			shop.add(panel);
+			allShopRows.add(this);
+		}
+
+		/** Fills the row; its text is dimmed unless {@code bright}. */
+		void set(String text, String tooltip, boolean buyable, boolean bright)
+		{
+			label.setText(html(text));
+			label.setToolTipText(tooltip);
+			button.setEnabled(buyable);
+			label.setForeground(bright ? normalText : DIMMED);
+		}
 	}
 
 	private void setItemIcon(JLabel target, int itemId)
@@ -1059,12 +1019,6 @@ public class RuneClickerPanel extends JPanel
 		return "<font color='" + hex(points >= cost ? AFFORDABLE : UNAFFORDABLE) + "'>Cost: " + format(cost) + "</font>";
 	}
 
-	/** Dims a shop row's text while it can't be bought. */
-	private void dim(JLabel label, boolean affordable)
-	{
-		label.setForeground(affordable ? normalText : DIMMED);
-	}
-
 	private static String hex(Color c)
 	{
 		return String.format("#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue());
@@ -1114,18 +1068,10 @@ public class RuneClickerPanel extends JPanel
 			prestigeButton.setText("Prestige");
 			prestigeButton.setEnabled(false);
 			buildingStrip.setCounts(new int[UPGRADE_NAMES.length]);
-			for (JButton[] group : new JButton[][]{upgradeButtons, perkButtons, synergyButtons, buildingUpgradeButtons})
+			for (ShopRow row : allShopRows)
 			{
-				for (JButton b : group)
-				{
-					if (b != null)
-					{
-						b.setEnabled(false);
-					}
-				}
+				row.button.setEnabled(false);
 			}
-			pouchButton.setEnabled(false);
-			daeyaltButton.setEnabled(false);
 			statsLabel.setText(" ");
 			return;
 		}
@@ -1201,7 +1147,7 @@ public class RuneClickerPanel extends JPanel
 			// included. ZMI shows its expected yield to agree with the top rate
 			// line. Buildings above the current rune tier aren't sold yet.
 			boolean unlocked = game.isUpgradeUnlocked(i);
-			upgradeRows[i].setVisible(unlocked && upgradesExpanded);
+			upgradeRows[i].panel.setVisible(unlocked && upgradeSection.expanded);
 			if (!unlocked)
 			{
 				continue;
@@ -1210,19 +1156,18 @@ public class RuneClickerPanel extends JPanel
 			int owned = game.getUpgradeCount(i);
 			double cost = game.upgradeCost(i);
 			boolean affordable = points >= cost;
-			upgradeButtons[i].setEnabled(affordable);
-			dim(upgradeLabels[i], affordable);
 			if (i == 0)
 			{
 				double perTalisman = pouchMultiplier * game.clickTierMultiplier() * boost;
-				upgradeLabels[i].setText(html(upgradeDisplayName(i) + " x" + owned
-					+ " (+" + formatRate(perTalisman) + "/click)<br>" + costText(cost, points)));
-				upgradeLabels[i].setToolTipText("<html>Points/click = (1 + talismans) x 2^pouches x "
+				upgradeRows[i].set(upgradeDisplayName(i) + " x" + owned
+					+ " (+" + formatRate(perTalisman) + "/click)<br>" + costText(cost, points),
+					"<html>Points/click = (1 + talismans) x 2^pouches x "
 					+ CLICK_TIER_BASE + "^tier x boosts<br>"
 					+ "= (1 + " + owned + ") x " + pouchMultiplier + " x " + String.format("%.2f", game.clickTierMultiplier())
 					+ " x " + formatRate(boost)
 					+ (game.isSynergyOwned(SYNERGY_CLICK) ? " + " + SYNERGY_NAMES[SYNERGY_CLICK] : "")
-					+ " = " + format(game.pointsPerClick(now)) + "<br>" + boostsExplained + "</html>");
+					+ " = " + format(game.pointsPerClick(now)) + "<br>" + boostsExplained + "</html>",
+					affordable, affordable);
 				continue;
 			}
 
@@ -1231,9 +1176,6 @@ public class RuneClickerPanel extends JPanel
 			double zmi = i == ZMI_INDEX ? game.zmiYieldFactor() : 1;
 			double each = UPGRADE_IDLE_RATES[i] * Math.pow(2, upgrades) * synergyMult * gm * zmi;
 			double all = each * owned;
-			upgradeLabels[i].setText(html(upgradeDisplayName(i) + " x" + owned
-				+ " (+" + formatRate(each) + "/s)<br>" + costText(cost, points)));
-
 			StringBuilder tip = new StringBuilder("<html><b>").append(UPGRADE_NAMES[i]).append("</b><br>")
 				.append("Each: +").append(formatRate(each)).append("/s");
 			if (owned > 0)
@@ -1256,14 +1198,15 @@ public class RuneClickerPanel extends JPanel
 					? "<br>Perfect Ourania: never fails."
 					: "<br>10% of seconds yield nothing (it's ZMI).");
 			}
-			upgradeLabels[i].setToolTipText(tip.append("</html>").toString());
+			upgradeRows[i].set(upgradeDisplayName(i) + " x" + owned + " (+" + formatRate(each) + "/s)<br>"
+				+ costText(cost, points), tip.append("</html>").toString(), affordable, affordable);
 		}
 
-		upgradeHeaderLabel.setText(arrow(upgradesExpanded) + "Upgrades");
-		upgradeHeaderLabel.setToolTipText(upgradesExpanded ? "Click to collapse" : "Click to expand");
+		upgradeSection.setTitle("Upgrades", 0);
+		upgradeSection.header.setToolTipText(upgradeSection.expanded ? "Click to collapse" : "Click to expand");
 
 		int nextLocked = game.nextLockedUpgrade();
-		lockedHintLabel.setVisible(nextLocked >= 0 && upgradesExpanded);
+		lockedHintLabel.setVisible(nextLocked >= 0 && upgradeSection.expanded);
 		if (nextLocked >= 0)
 		{
 			lockedHintLabel.setText(html("??? — unlocks at " + RUNE_NAMES[UPGRADE_UNLOCK_TIERS[nextLocked]] + " runes"));
@@ -1273,7 +1216,7 @@ public class RuneClickerPanel extends JPanel
 		if (tier != talismanIconTier)
 		{
 			talismanIconTier = tier;
-			setItemIcon(upgradeIconLabels[0], TALISMAN_ICON_IDS[tier]);
+			setItemIcon(upgradeRows[0].icon, TALISMAN_ICON_IDS[tier]);
 		}
 
 		// The pouch icon shows the next pouch to buy (or the last one when maxed)
@@ -1281,58 +1224,49 @@ public class RuneClickerPanel extends JPanel
 		if (pouchIconIdx != pouchIconLevel)
 		{
 			pouchIconLevel = pouchIconIdx;
-			setItemIcon(pouchIconLabel, POUCH_ICON_IDS[pouchIconIdx]);
+			setItemIcon(pouchRow.icon, POUCH_ICON_IDS[pouchIconIdx]);
 		}
 
+		String pouchTip = "<html>Each pouch doubles points per click —<br>"
+			+ "including what talismans add. Currently x" + pouchMultiplier
+			+ " with " + pouchLevel + " pouch(es).<br>Does not affect idle income."
+			+ (game.getPerkCount(PERK_POUCH_KEEPER) > 0 ? "<br>Pouch keeper: kept on prestige." : "") + "</html>";
 		if (game.hasAllPouches())
 		{
-			pouchLabel.setText(html("All pouches owned<br>(x" + pouchMultiplier + "/click)"));
-			pouchButton.setEnabled(false);
-			dim(pouchLabel, true);
+			pouchRow.set("All pouches owned<br>(x" + pouchMultiplier + "/click)", pouchTip, false, true);
 		}
 		else
 		{
 			boolean affordable = points >= game.nextPouchCost();
-			pouchLabel.setText(html(POUCH_NAMES[pouchLevel] + " (x2/click)<br>" + costText(game.nextPouchCost(), points)));
-			pouchButton.setEnabled(affordable);
-			dim(pouchLabel, affordable);
+			pouchRow.set(POUCH_NAMES[pouchLevel] + " (x2/click)<br>" + costText(game.nextPouchCost(), points),
+				pouchTip, affordable, affordable);
 		}
-		pouchLabel.setToolTipText("<html>Each pouch doubles points per click —<br>"
-			+ "including what talismans add. Currently x" + pouchMultiplier
-			+ " with " + pouchLevel + " pouch(es).<br>Does not affect idle income."
-			+ (game.getPerkCount(PERK_POUCH_KEEPER) > 0 ? "<br>Pouch keeper: kept on prestige." : "") + "</html>");
 
+		String daeyaltTip = "<html>While active: ALL income x2 (clicks and idle)<br>for "
+			+ DAEYALT_BOOST_SECONDS + " s, then " + (DAEYALT_COOLDOWN_SECONDS / 60) + " min cooldown.</html>";
 		if (!game.isDaeyaltOwned())
 		{
-			daeyaltLabel.setText(html("Daeyalt shard infusion<br>(x2 for " + DAEYALT_BOOST_SECONDS
-				+ " s) " + costText(DAEYALT_COST, points)));
-			daeyaltButton.setText("Buy");
-			daeyaltButton.setEnabled(points >= DAEYALT_COST);
-			dim(daeyaltLabel, points >= DAEYALT_COST);
+			daeyaltRow.button.setText("Buy");
+			daeyaltRow.set("Daeyalt shard infusion<br>(x2 for " + DAEYALT_BOOST_SECONDS + " s) "
+				+ costText(DAEYALT_COST, points), daeyaltTip, points >= DAEYALT_COST, points >= DAEYALT_COST);
 		}
 		else if (game.isDaeyaltActive(now))
 		{
-			daeyaltLabel.setText(html("Daeyalt boost ACTIVE: " + (game.getDaeyaltBoostEndMs() - now) / 1000 + " s"));
-			daeyaltButton.setText("Active");
-			daeyaltButton.setEnabled(false);
-			dim(daeyaltLabel, true);
+			daeyaltRow.button.setText("Active");
+			daeyaltRow.set("Daeyalt boost ACTIVE: " + (game.getDaeyaltBoostEndMs() - now) / 1000 + " s",
+				daeyaltTip, false, true);
 		}
 		else if (now < game.getDaeyaltCooldownEndMs())
 		{
-			daeyaltLabel.setText(html("Daeyalt recharging: " + (game.getDaeyaltCooldownEndMs() - now) / 1000 + " s"));
-			daeyaltButton.setText("Wait");
-			daeyaltButton.setEnabled(false);
-			dim(daeyaltLabel, false);
+			daeyaltRow.button.setText("Wait");
+			daeyaltRow.set("Daeyalt recharging: " + (game.getDaeyaltCooldownEndMs() - now) / 1000 + " s",
+				daeyaltTip, false, false);
 		}
 		else
 		{
-			daeyaltLabel.setText(html("Daeyalt shard infusion ready"));
-			daeyaltButton.setText("Infuse");
-			daeyaltButton.setEnabled(true);
-			dim(daeyaltLabel, true);
+			daeyaltRow.button.setText("Infuse");
+			daeyaltRow.set("Daeyalt shard infusion ready", daeyaltTip, true, true);
 		}
-		daeyaltLabel.setToolTipText("<html>While active: ALL income x2 (clicks and idle)<br>for "
-			+ DAEYALT_BOOST_SECONDS + " s, then " + (DAEYALT_COOLDOWN_SECONDS / 60) + " min cooldown.</html>");
 
 		// Building upgrades: rows for the ones on offer, the rest counted in the header
 		int buildingUpgradesToBuy = 0;
@@ -1342,7 +1276,7 @@ public class RuneClickerPanel extends JPanel
 			{
 				int idx = b * BUILDING_UPGRADES_PER_BUILDING + k;
 				boolean show = !game.isBuildingUpgradeOwned(b, k) && game.isBuildingUpgradeOffered(b, k);
-				buildingUpgradeRows[idx].setVisible(show && buildingUpgradesExpanded);
+				buildingUpgradeRows[idx].panel.setVisible(show && buildingUpgradeSection.expanded);
 				if (!show)
 				{
 					continue;
@@ -1350,21 +1284,18 @@ public class RuneClickerPanel extends JPanel
 				buildingUpgradesToBuy++;
 				double cost = buildingUpgradeCost(b, k);
 				boolean affordable = points >= cost;
-				buildingUpgradeLabels[idx].setText(html(BUILDING_UPGRADE_NAMES[b][k] + "<br>" + costText(cost, points)));
 				double zmi = b == ZMI_INDEX ? game.zmiYieldFactor() : 1;
-				buildingUpgradeLabels[idx].setToolTipText("<html>" + UPGRADE_NAMES[b] + " output x2:<br>+"
+				buildingUpgradeRows[idx].set(BUILDING_UPGRADE_NAMES[b][k] + "<br>" + costText(cost, points),
+					"<html>" + UPGRADE_NAMES[b] + " output x2:<br>+"
 					+ formatRate(game.buildingRate(b) * gm * zmi) + "/s right now.<br>Offered once "
-					+ BUILDING_UPGRADE_COUNTS[k] + " are owned. One-off; resets on prestige.</html>");
-				buildingUpgradeButtons[idx].setEnabled(affordable);
-				dim(buildingUpgradeLabels[idx], affordable);
+					+ BUILDING_UPGRADE_COUNTS[k] + " are owned. One-off; resets on prestige.</html>",
+					affordable, affordable);
 			}
 		}
 		int buildingUpgradesOwned = game.ownedBuildingUpgradeCount();
-		buildingUpgradeHeaderLabel.setVisible(buildingUpgradesToBuy > 0 || buildingUpgradesOwned > 0);
-		buildingUpgradeHeaderLabel.setText(html(arrow(buildingUpgradesExpanded) + "Building upgrades — "
-			+ buildingUpgradesOwned + " owned"
-			+ (!buildingUpgradesExpanded && buildingUpgradesToBuy > 0 ? " (" + buildingUpgradesToBuy + " to buy)" : "")));
-		buildingUpgradeHeaderLabel.setToolTipText("<html>Each doubles one building's output.<br>"
+		buildingUpgradeSection.header.setVisible(buildingUpgradesToBuy > 0 || buildingUpgradesOwned > 0);
+		buildingUpgradeSection.setTitle("Building upgrades — " + buildingUpgradesOwned + " owned", buildingUpgradesToBuy);
+		buildingUpgradeSection.header.setToolTipText("<html>Each doubles one building's output.<br>"
 			+ "More appear at " + BUILDING_UPGRADE_COUNTS[1] + ", " + BUILDING_UPGRADE_COUNTS[2] + ", "
 			+ BUILDING_UPGRADE_COUNTS[3] + " and " + BUILDING_UPGRADE_COUNTS[4] + " owned.</html>");
 
@@ -1375,7 +1306,7 @@ public class RuneClickerPanel extends JPanel
 		{
 			boolean owned = game.isSynergyOwned(i);
 			boolean show = !owned && game.isSynergyOffered(i);
-			synergyRows[i].setVisible(show && synergiesExpanded);
+			synergyRows[i].panel.setVisible(show && synergySection.expanded);
 			synergiesToBuy += show ? 1 : 0;
 			if (owned)
 			{
@@ -1384,19 +1315,15 @@ public class RuneClickerPanel extends JPanel
 			if (show)
 			{
 				boolean affordable = points >= SYNERGY_COSTS[i];
-				synergyLabels[i].setText(html(SYNERGY_NAMES[i] + "<br>" + costText(SYNERGY_COSTS[i], points)));
-				synergyLabels[i].setToolTipText("<html>" + synergyEffect(i)
-					+ ".<br>One-off purchase; resets on prestige.</html>");
-				synergyButtons[i].setEnabled(affordable);
-				dim(synergyLabels[i], affordable);
+				synergyRows[i].set(SYNERGY_NAMES[i] + "<br>" + costText(SYNERGY_COSTS[i], points),
+					"<html>" + synergyEffect(i) + ".<br>One-off purchase; resets on prestige.</html>",
+					affordable, affordable);
 			}
 		}
 		int synergiesOwned = game.ownedSynergyCount();
-		synergyHeaderLabel.setVisible(synergiesToBuy > 0 || synergiesOwned > 0);
-		synergyHeaderLabel.setText(html(arrow(synergiesExpanded) + "Synergies — " + synergiesOwned
-			+ " of " + SYNERGY_NAMES.length + " active"
-			+ (!synergiesExpanded && synergiesToBuy > 0 ? " (" + synergiesToBuy + " to buy)" : "")));
-		synergyHeaderLabel.setToolTipText(synergiesOwned > 0
+		synergySection.header.setVisible(synergiesToBuy > 0 || synergiesOwned > 0);
+		synergySection.setTitle("Synergies — " + synergiesOwned + " of " + SYNERGY_NAMES.length + " active", synergiesToBuy);
+		synergySection.header.setToolTipText(synergiesOwned > 0
 			? "<html>Active synergies:" + ownedSynergies + "</html>"
 			: "<html>One-off purchases that make buildings boost each other.<br>"
 			+ "More appear as you buy bigger buildings.</html>");
@@ -1404,31 +1331,28 @@ public class RuneClickerPanel extends JPanel
 		// Runespan perks: teased before the first ascension, usable after
 		boolean showPerks = game.getAscensions() > 0;
 		int unspent = game.unspentRunespanPoints();
-		perkHeaderLabel.setVisible(true);
 		if (showPerks)
 		{
-			perkHeaderLabel.setText(html(arrow(perksExpanded) + "Runespan perks — " + unspent + " point(s)"));
-			perkHeaderLabel.setToolTipText(perksExpanded ? "Click to collapse" : "Click to expand");
+			perkSection.setTitle("Runespan perks — " + unspent + " point(s)", 0);
+			perkSection.header.setToolTipText(perkSection.expanded ? "Click to collapse" : "Click to expand");
 		}
 		else
 		{
-			perkHeaderLabel.setText(html("??? — Ascend the Runespan to unlock"));
-			perkHeaderLabel.setToolTipText("<html>Reach Wrath runes and Ascend to earn Runespan points,<br>"
+			perkSection.header.setText(html("??? — Ascend the Runespan to unlock"));
+			perkSection.header.setToolTipText("<html>Reach Wrath runes and Ascend to earn Runespan points,<br>"
 				+ "spent here on permanent perks.</html>");
 		}
 		for (int i = 0; i < PERK_NAMES.length; i++)
 		{
-			perkRows[i].setVisible(showPerks && perksExpanded);
+			perkRows[i].panel.setVisible(showPerks && perkSection.expanded);
 			if (!showPerks)
 			{
 				continue;
 			}
 			boolean maxed = game.isPerkMaxed(i);
-			perkLabels[i].setText(html(PERK_NAMES[i] + " x" + game.getPerkCount(i)
-				+ (maxed ? " (owned)" : "<br>Cost: 1 Runespan point")));
-			perkLabels[i].setToolTipText("<html>" + PERK_DESCRIPTIONS[i] + "</html>");
-			perkButtons[i].setEnabled(unspent >= 1 && !maxed);
-			dim(perkLabels[i], maxed || unspent >= 1);
+			perkRows[i].set(PERK_NAMES[i] + " x" + game.getPerkCount(i)
+				+ (maxed ? " (owned)" : "<br>Cost: 1 Runespan point"),
+				"<html>" + PERK_DESCRIPTIONS[i] + "</html>", unspent >= 1 && !maxed, maxed || unspent >= 1);
 		}
 
 		// The last hour's income
