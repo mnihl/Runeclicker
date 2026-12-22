@@ -61,6 +61,6 @@ hosts the game, achievements and leaderboard. The `multiplayer` package handles
 party scores and ranking. Run `RuneClickerSimulation` in the test sources
 to compare progression times before and after balance changes.
 
-[Report a bug or suggest a feature](https://github.com/mnihl/Skedpojkar-plugin/issues).
+[Report a bug or suggest a feature](https://github.com/mnihl/Runeclicker/issues).
 Include what happened, what you expected and any relevant lines from
 `~/.runelite/logs/client.log`. Remove personal details before posting.
