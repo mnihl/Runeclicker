@@ -1,6 +1,6 @@
 package com.skedpojkar.multiplayer;
 
-import com.skedpojkar.SkedpojkarConfig;
+import com.skedpojkar.RuneClickerConfig;
 import com.skedpojkar.achievements.Achievement;
 import com.skedpojkar.achievements.AchievementManager;
 import java.util.ArrayList;
@@ -41,7 +41,7 @@ public class PartyLeaderboard
 	}
 
 	private final PartyService partyService;
-	private final SkedpojkarConfig config;
+	private final RuneClickerConfig config;
 	private final AchievementManager achievements;
 	private final ClickerLeaderboard board = new ClickerLeaderboard();
 
@@ -53,7 +53,7 @@ public class PartyLeaderboard
 	private Runnable listener;
 
 	@Inject
-	public PartyLeaderboard(PartyService partyService, SkedpojkarConfig config, AchievementManager achievements)
+	public PartyLeaderboard(PartyService partyService, RuneClickerConfig config, AchievementManager achievements)
 	{
 		this.partyService = partyService;
 		this.config = config;
@@ -80,6 +80,11 @@ public class PartyLeaderboard
 		}
 	}
 
+	public boolean isInParty()
+	{
+		return partyService.isInParty();
+	}
+
 	/** The current board, best first, with display names resolved. Empty when not in a party. */
 	public List<Row> getRows()
 	{
@@ -89,7 +94,6 @@ public class PartyLeaderboard
 			return rows;
 		}
 		PartyMember local = partyService.getLocalMember();
-		long me = local == null ? PartyGame.NO_PLAYER : local.getMemberId();
 		List<ClickerLeaderboard.Score> ranking;
 		synchronized (board)
 		{
@@ -104,7 +108,7 @@ public class PartyLeaderboard
 				continue;
 			}
 			rows.add(new Row(++rank, member.getDisplayName(), score.getLifetimePoints(),
-				score.getTier(), score.getAscensions(), score.getMemberId() == me));
+				score.getTier(), score.getAscensions(), local != null && score.getMemberId() == local.getMemberId()));
 		}
 		return rows;
 	}

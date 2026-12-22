@@ -1,7 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <g transform="rotate(45 32 32)">
-    <ellipse cx="32" cy="15" rx="11.5" ry="14.5" fill="#de8f3e"/>
-    <ellipse cx="32" cy="14" rx="7" ry="9.5" fill="#c77f35"/>
-    <rect x="28.4" y="27" width="7.2" height="33" rx="3.6" fill="#de8f3e"/>
-  </g>
+  <title>Runeclicker</title>
+  <path fill="#142339" d="M5 19 L19 5 41 3 55 15 61 39 48 57 21 62 5 50 1 32 Z"/>
+  <path fill="#7892ac" d="M8 20 L20 8 40 6 52 16 58 38 46 54 22 59 8 48 4 32 Z"/>
+  <path fill="#b9d1df" d="M8 20 L20 8 40 6 52 16 54 34 44 49 23 54 10 43 4 32 Z"/>
+  <path fill="#f3fbfc" d="M8 20 L20 8 40 6 52 16 43 42 21 48 8 37 Z"/>
+  <path fill="#daebf2" d="M8 20 L30 11 46 16 50 34 41 45 23 50 8 37 Z"/>
+  <path fill="#16386d" d="M30 11 L46 28 30 49 14 31 Z"/>
+  <path fill="#168aca" d="M30 16 L41 28 30 43 19 31 Z"/>
+  <path fill="#72ebff" d="M30 16 L41 28 30 26 19 31 Z"/>
+  <path fill="#eaffff" d="M30 22 L36 29 30 37 24 30 Z"/>
+  <path fill="#553815" d="M49 1 L54 10 63 14 54 19 49 29 45 19 35 14 45 10 Z"/>
+  <path fill="#ffc440" d="M49 4 L52 12 60 14 52 17 49 25 46 17 39 14 46 12 Z"/>
+  <path fill="#fff6bb" d="M49 8 L51 13 55 14 51 15 49 20 48 15 44 14 48 13 Z"/>
 </svg>

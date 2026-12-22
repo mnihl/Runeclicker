@@ -206,12 +206,17 @@ boost on a 5-min cooldown).
 
 ## Achievements
 
-Plugin-wide, not clicker-only — see `achievements/AchievementManager`. Viewed
-in their own side-panel tab (**Ach.**), grouped into Runeclicker, in-game and
-side-panel games. Clicker achievements cover
-lifetime points, clicks, prestiges, tiers, ascension, golden runes (caught and
-missed), a dark rune clicked, crits, maxed pouches, big spending, and full
-attunement. Each one unlocked adds 1% to all clicker income.
+The Achievements tab shows 17 solo achievements and Party Champion. Solo
+achievements cover lifetime points, clicks, prestiges, tiers, ascension,
+golden runes caught and missed, dark runes, crits, pouches, spending and
+attunement. Each contributes 1% to income. Party Champion requires a clear
+lead by lifetime points on a party leaderboard with at least two players.
+It grants no income bonus.
+
+The original `skedpojkar` profile group stores unlocks under `achievements`
+and game state under `runeClicker`. Unlocks are comma-separated enum names.
+Retain existing IDs when writing so older versions can still read them.
+Only the 18 current achievements appear in the sidebar.
 
 ## Persistence
 

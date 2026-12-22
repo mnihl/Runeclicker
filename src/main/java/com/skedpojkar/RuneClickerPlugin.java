@@ -1,21 +1,19 @@
 package com.skedpojkar;
 
-import com.skedpojkar.announce.AnnouncementTriggers;
-import com.skedpojkar.multiplayer.PartyClickerScore;
-import com.skedpojkar.multiplayer.PartyGameMessage;
-import com.skedpojkar.multiplayer.PartyLeaderboard;
-import com.skedpojkar.multiplayer.PartyTicTacToe;
-import com.skedpojkar.panel.SkedpojkarPanel;
-import com.skedpojkar.sound.SoundEngine;
 import com.google.inject.Provides;
-import java.util.concurrent.ScheduledExecutorService;
+import com.skedpojkar.achievements.AchievementManager;
+import com.skedpojkar.multiplayer.PartyClickerScore;
+import com.skedpojkar.multiplayer.PartyLeaderboard;
+import com.skedpojkar.panel.MainPanel;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.Client;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.RuneScapeProfileChanged;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.party.WSClient;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
@@ -25,11 +23,11 @@ import net.runelite.client.util.ImageUtil;
 
 @Slf4j
 @PluginDescriptor(
-	name = "Skedpojkar",
-	description = "Side panel idle-minigames, toggleable fun sounds and chat messages during certain in-game events.",
-	tags = {"sound", "announce", "minigame", "party", "clan", "fun"}
+	name = "Runeclicker",
+	description = "Craft runes in an idle sidebar game, unlock upgrades, ascend the Runespan and compare scores with your party.",
+	tags = {"idle", "clicker", "runecrafting", "minigame", "party", "leaderboard"}
 )
-public class SkedpojkarPlugin extends Plugin
+public class RuneClickerPlugin extends Plugin
 {
 	@Inject
 	private ClientToolbar clientToolbar;
@@ -44,56 +42,40 @@ public class SkedpojkarPlugin extends Plugin
 	private WSClient wsClient;
 
 	@Inject
-	private ScheduledExecutorService executor;
+	private ItemManager itemManager;
 
 	@Inject
-	private net.runelite.client.game.ItemManager itemManager;
+	private Client client;
 
 	@Inject
-	private net.runelite.api.Client client;
+	private RuneClickerConfig config;
 
 	@Inject
-	private SkedpojkarConfig config;
-
-	@Inject
-	private com.skedpojkar.achievements.AchievementManager achievementManager;
-
-	@Inject
-	private AnnouncementTriggers announcementTriggers;
-
-	@Inject
-	private SoundEngine soundEngine;
-
-	@Inject
-	private PartyTicTacToe partyTicTacToe;
+	private AchievementManager achievementManager;
 
 	@Inject
 	private PartyLeaderboard partyLeaderboard;
 
-	private SkedpojkarPanel panel;
+	private MainPanel panel;
 	private NavigationButton navButton;
 
 	@Override
 	protected void startUp()
 	{
-		eventBus.register(announcementTriggers);
-		eventBus.register(partyTicTacToe);
 		eventBus.register(partyLeaderboard);
-		wsClient.registerMessage(PartyGameMessage.class);
 		wsClient.registerMessage(PartyClickerScore.class);
-		executor.execute(soundEngine::init);
 
-		panel = new SkedpojkarPanel(config, configManager, client, itemManager,
-			partyTicTacToe, partyLeaderboard, achievementManager, soundEngine);
+		panel = new MainPanel(config, configManager, client, itemManager,
+			partyLeaderboard, achievementManager);
 		navButton = NavigationButton.builder()
-			.tooltip("Skedpojkar")
-			.icon(ImageUtil.loadImageResource(SkedpojkarPlugin.class, "icon.png"))
+			.tooltip("Runeclicker")
+			.icon(ImageUtil.loadImageResource(RuneClickerPlugin.class, "icon.png"))
 			.priority(7)
 			.panel(panel)
 			.build();
 		clientToolbar.addNavigation(navButton);
 
-		log.info("Skedpojkar started");
+		log.info("Runeclicker started");
 	}
 
 	@Override
@@ -104,16 +86,12 @@ public class SkedpojkarPlugin extends Plugin
 		{
 			clientToolbar.removeNavigation(navButton);
 		}
-		wsClient.unregisterMessage(PartyGameMessage.class);
 		wsClient.unregisterMessage(PartyClickerScore.class);
-		eventBus.unregister(announcementTriggers);
-		eventBus.unregister(partyTicTacToe);
 		eventBus.unregister(partyLeaderboard);
-		partyTicTacToe.setBoardListener(null);
 		partyLeaderboard.setListener(null);
 		partyLeaderboard.stopPublishing();
 		achievementManager.setChangeListener(null);
-		SkedpojkarPanel oldPanel = panel;
+		MainPanel oldPanel = panel;
 		if (oldPanel != null)
 		{
 			// Swing objects belong to the Swing thread. RuneLite normally calls
@@ -130,14 +108,14 @@ public class SkedpojkarPlugin extends Plugin
 		panel = null;
 		navButton = null;
 
-		log.info("Skedpojkar stopped");
+		log.info("Runeclicker stopped");
 	}
 
 	/** Clicker progress and achievements are stored per character, so re-read them when the character changes. */
 	@Subscribe
 	public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
 	{
-		SkedpojkarPanel currentPanel = panel;
+		MainPanel currentPanel = panel;
 		if (currentPanel != null)
 		{
 			SwingUtilities.invokeLater(currentPanel::onProfileChanged);
@@ -145,8 +123,8 @@ public class SkedpojkarPlugin extends Plugin
 	}
 
 	@Provides
-	SkedpojkarConfig provideConfig(ConfigManager configManager)
+	RuneClickerConfig provideConfig(ConfigManager configManager)
 	{
-		return configManager.getConfig(SkedpojkarConfig.class);
+		return configManager.getConfig(RuneClickerConfig.class);
 	}
 }

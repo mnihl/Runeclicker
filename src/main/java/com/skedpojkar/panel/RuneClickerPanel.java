@@ -3,7 +3,7 @@ package com.skedpojkar.panel;
 // Brings the game's constants (RUNE_NAMES, UPGRADE_NAMES, ...) into scope by bare name
 import static com.skedpojkar.clicker.RuneClickerGame.*;
 
-import com.skedpojkar.SkedpojkarConfig;
+import com.skedpojkar.RuneClickerConfig;
 import com.skedpojkar.achievements.Achievement;
 import com.skedpojkar.achievements.AchievementManager;
 import com.skedpojkar.clicker.IncomeHistory;
@@ -28,7 +28,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
-import java.util.Set;
 import java.util.stream.Collectors;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -129,7 +128,7 @@ public class RuneClickerPanel extends JPanel
 	// The clickable rune is drawn larger than the native 36x32 item sprite
 	private static final int RUNE_SIZE = 76;
 
-	private final SkedpojkarConfig config;
+	private final RuneClickerConfig config;
 	private final ConfigManager configManager;
 	private final Client client;
 	private final ItemManager itemManager;
@@ -192,7 +191,7 @@ public class RuneClickerPanel extends JPanel
 	private final JButton prestigeButton = new JButton();
 	private final JLabel statsLabel = new JLabel();
 
-	public RuneClickerPanel(SkedpojkarConfig config, ConfigManager configManager, Client client,
+	public RuneClickerPanel(RuneClickerConfig config, ConfigManager configManager, Client client,
 		ItemManager itemManager, AchievementManager achievements,
 		PartyLeaderboard leaderboard)
 	{
@@ -315,6 +314,16 @@ public class RuneClickerPanel extends JPanel
 		statsLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 		shop.add(statsLabel);
 
+		JButton helpButton = new JButton("Help");
+		helpButton.addActionListener(e -> JOptionPane.showMessageDialog(this,
+			"Click the rune to earn points. Buy talismans for stronger clicks\n"
+			+ "and buildings for steady income while logged in.\n\n"
+			+ "Shift-click Buy for up to " + BULK_BUY_COUNT + " at once. Ctrl-click to buy the maximum.\n"
+			+ "Catch golden runes for rewards. Dark runes can help or hurt.\n\n"
+			+ "Prestige to advance from Air to Wrath, then ascend for permanent perks.\n"
+			+ "Your progress saves automatically for each character.",
+			"How to play Runeclicker", JOptionPane.INFORMATION_MESSAGE));
+
 		// Destructive reset at the very bottom, out of the way
 		JButton resetButton = new JButton("Reset progress");
 		resetButton.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -325,7 +334,8 @@ public class RuneClickerPanel extends JPanel
 		resetWrap.setBorder(BorderFactory.createEmptyBorder(14, 0, 0, 0));
 		resetWrap.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
 		resetWrap.setAlignmentX(Component.LEFT_ALIGNMENT);
-		resetWrap.add(resetButton, BorderLayout.WEST);
+		resetWrap.add(helpButton, BorderLayout.WEST);
+		resetWrap.add(resetButton, BorderLayout.EAST);
 		shop.add(resetWrap);
 
 		JScrollPane scroll = new JScrollPane(shop,
@@ -699,16 +709,7 @@ public class RuneClickerPanel extends JPanel
 	/** Each unlocked Runeclicker achievement adds 1% to all income. */
 	private void updateAchievementBonus()
 	{
-		Set<String> unlocked = achievements.getUnlocked();
-		int count = 0;
-		for (Achievement a : Achievement.values())
-		{
-			if (a.getGroup() == Achievement.Group.RUNECLICKER && unlocked.contains(a.name()))
-			{
-				count++;
-			}
-		}
-		game.setAchievementBonusCount(count);
+		game.setAchievementBonusCount(Achievement.bonusCount(achievements.getUnlocked()));
 	}
 
 	private void tick()
@@ -867,7 +868,7 @@ public class RuneClickerPanel extends JPanel
 
 	private void loadState()
 	{
-		String stored = configManager.getRSProfileConfiguration(SkedpojkarConfig.GROUP, STATE_KEY);
+		String stored = configManager.getRSProfileConfiguration(RuneClickerConfig.GROUP, STATE_KEY);
 		if (stored == null)
 		{
 			// A missing save for a profile we already hold real progress for is
@@ -891,7 +892,7 @@ public class RuneClickerPanel extends JPanel
 		{
 			// The next autosave overwrites the unreadable save, so keep a copy
 			// under its own key first: it can then be inspected and repaired
-			configManager.setRSProfileConfiguration(SkedpojkarConfig.GROUP, CORRUPT_BACKUP_KEY, stored);
+			configManager.setRSProfileConfiguration(RuneClickerConfig.GROUP, CORRUPT_BACKUP_KEY, stored);
 			log.warn("Corrupt rune clicker state, starting fresh; the old save was copied to config key '{}': {}",
 				CORRUPT_BACKUP_KEY, stored);
 		}
@@ -901,10 +902,10 @@ public class RuneClickerPanel extends JPanel
 	/** One-time migration: old cookie counts become starting points. */
 	private void migrateFromCookies()
 	{
-		String cookies = configManager.getRSProfileConfiguration(SkedpojkarConfig.GROUP, LEGACY_COOKIE_KEY);
+		String cookies = configManager.getRSProfileConfiguration(RuneClickerConfig.GROUP, LEGACY_COOKIE_KEY);
 		if (cookies == null)
 		{
-			cookies = configManager.getConfiguration(SkedpojkarConfig.GROUP, LEGACY_COOKIE_KEY);
+			cookies = configManager.getConfiguration(RuneClickerConfig.GROUP, LEGACY_COOKIE_KEY);
 		}
 		double startingPoints;
 		try
@@ -919,7 +920,7 @@ public class RuneClickerPanel extends JPanel
 		saveState();
 	}
 
-	/** Wipes this character's clicker progress after a double confirmation. */
+	/** Wipes this character's clicker progress after confirmation. */
 	private void onResetProgress()
 	{
 		if (!loggedIn)
@@ -956,7 +957,7 @@ public class RuneClickerPanel extends JPanel
 			return;
 		}
 		ticksSinceSave = 0;
-		configManager.setRSProfileConfiguration(SkedpojkarConfig.GROUP, STATE_KEY, game.serialize());
+		configManager.setRSProfileConfiguration(RuneClickerConfig.GROUP, STATE_KEY, game.serialize());
 	}
 
 	// ---- UI ----

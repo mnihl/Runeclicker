@@ -7,11 +7,11 @@ import net.runelite.client.externalplugins.ExternalPluginManager;
  * Launches a real RuneLite client with the plugin loaded. Run this class's
  * main method to test the plugin in-game.
  */
-public class SkedpojkarPluginTest
+public class RuneClickerPluginTest
 {
 	public static void main(String[] args) throws Exception
 	{
-		ExternalPluginManager.loadBuiltin(SkedpojkarPlugin.class);
+		ExternalPluginManager.loadBuiltin(RuneClickerPlugin.class);
 		RuneLite.main(args);
 	}
 }

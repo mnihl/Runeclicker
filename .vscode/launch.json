@@ -3,9 +3,9 @@
     "configurations": [
         {
             "type": "java",
-            "name": "RuneLite with plugin",
+            "name": "RuneLite with Runeclicker",
             "request": "launch",
-            "mainClass": "com.skedpojkar.SkedpojkarPluginTest",
+            "mainClass": "com.skedpojkar.RuneClickerPluginTest",
             "vmArgs": "-ea"
         }
     ]
