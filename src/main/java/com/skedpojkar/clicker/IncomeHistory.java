@@ -1,20 +1,20 @@
 package com.skedpojkar.clicker;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * Runeclicker income over the session for the stats graph: points earned per
- * second, averaged over 30-second buckets, the last hour of them. Buckets in
- * which a prestige happened are marked. Fed once per game tick with the
- * lifetime total; not saved.
+ * Points earned per second over the last hour, averaged over 30-second
+ * buckets, for the income graph. Fed once per game tick; not saved.
  */
 public class IncomeHistory
 {
 	public static final int BUCKET_SECONDS = 30;
 	public static final int CAPACITY = 120; // one hour
 
-	private final double[] rates = new double[CAPACITY];
-	private final boolean[] prestiges = new boolean[CAPACITY];
-	private int first;
-	private int size;
+	// One entry per bucket, oldest first
+	private final List<Double> rates = new ArrayList<>();
+	private final List<Boolean> prestiges = new ArrayList<>();
 
 	private double bucketStart = Double.NaN;
 	private int secondsInBucket;
@@ -32,7 +32,18 @@ public class IncomeHistory
 		{
 			return;
 		}
-		push(Math.max(0, (lifetimePoints - bucketStart) / secondsInBucket), prestigeInBucket);
+		if (size() == CAPACITY)
+		{
+			rates.remove(0);
+			prestiges.remove(0);
+		}
+		rates.add(Math.max(0, (lifetimePoints - bucketStart) / secondsInBucket));
+		prestiges.add(prestigeInBucket);
+		startBucket(lifetimePoints);
+	}
+
+	private void startBucket(double lifetimePoints)
+	{
 		bucketStart = lifetimePoints;
 		secondsInBucket = 0;
 		prestigeInBucket = false;
@@ -47,52 +58,29 @@ public class IncomeHistory
 	/** Forgets everything, e.g. after switching characters. */
 	public void clear()
 	{
-		first = 0;
-		size = 0;
-		bucketStart = Double.NaN;
-		secondsInBucket = 0;
-		prestigeInBucket = false;
-	}
-
-	private void push(double rate, boolean prestige)
-	{
-		int slot = (first + size) % CAPACITY;
-		if (size == CAPACITY)
-		{
-			first = (first + 1) % CAPACITY;
-			slot = (first + size - 1) % CAPACITY;
-		}
-		else
-		{
-			size++;
-		}
-		rates[slot] = rate;
-		prestiges[slot] = prestige;
+		rates.clear();
+		prestiges.clear();
+		startBucket(Double.NaN);
 	}
 
 	public int size()
 	{
-		return size;
+		return rates.size();
 	}
 
 	/** Points per second in bucket {@code i}, oldest first. */
 	public double rate(int i)
 	{
-		return rates[(first + i) % CAPACITY];
+		return rates.get(i);
 	}
 
 	public boolean prestigeAt(int i)
 	{
-		return prestiges[(first + i) % CAPACITY];
+		return prestiges.get(i);
 	}
 
 	public double peak()
 	{
-		double peak = 0;
-		for (int i = 0; i < size; i++)
-		{
-			peak = Math.max(peak, rate(i));
-		}
-		return peak;
+		return rates.stream().mapToDouble(r -> r).max().orElse(0);
 	}
 }

@@ -1,116 +1,86 @@
 package com.skedpojkar.panel;
 
+import com.skedpojkar.clicker.IncomeHistory;
 import java.awt.BasicStroke;
 import java.awt.Color;
-import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
+import java.util.stream.IntStream;
 import javax.swing.JComponent;
 
 /**
- * A small line graph of Runeclicker income over the last hour, on a log
- * scale (income grows by orders of magnitude). New points come in on the
- * right; prestiges are marked with gold lines. The panel hands in the data.
+ * A line graph of the income history on a log scale (income grows by orders of
+ * magnitude). New points come in on the right; gold lines mark prestiges.
  */
 class IncomeGraph extends JComponent
 {
 	private static final Color LINE = new Color(110, 220, 120);
-	private static final Color FILL = new Color(110, 220, 120, 45);
-	private static final Color MARK = new Color(255, 205, 40, 130);
-	private static final Font SMALL = new Font(Font.SANS_SERIF, Font.PLAIN, 10);
-	private static final int TOP = 14;
+	private static final String CAPTION = "Last hour";
+	private static final int PLOT_TOP = 16;
 
-	private double[] rates = new double[0];
-	private boolean[] marks = new boolean[0];
-	private int slots = 1;
-	private String caption = "";
-	private String right = "";
+	private final IncomeHistory history;
+	private String peak = "";
 
-	IncomeGraph()
+	IncomeGraph(IncomeHistory history)
 	{
-		Dimension size = new Dimension(190, 60);
-		setPreferredSize(size);
-		setMaximumSize(size);
+		this.history = history;
+		Ui.fixSize(this, 190, 60);
 	}
 
-	/**
-	 * @param rates  points per second, oldest first
-	 * @param marks  true where a prestige happened
-	 * @param slots  how many points fill the whole width
-	 */
-	void setData(double[] rates, boolean[] marks, int slots, String caption, String right)
+	/** Redraws the graph with this text for its peak. */
+	void refresh(String peak)
 	{
-		this.rates = rates;
-		this.marks = marks;
-		this.slots = Math.max(2, slots);
-		this.caption = caption;
-		this.right = right;
+		this.peak = peak;
 		repaint();
 	}
 
 	@Override
 	protected void paintComponent(Graphics g)
 	{
-		Graphics2D g2 = (Graphics2D) g.create();
-		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		Graphics2D g2 = Ui.smooth(g);
 		int w = getWidth();
-		int h = getHeight();
+		int bottom = getHeight() - 3;
 		g2.setColor(new Color(255, 255, 255, 12));
-		g2.fillRoundRect(0, 0, w, h, 6, 6);
+		g2.fillRoundRect(0, 0, w, getHeight(), 6, 6);
 
-		g2.setFont(SMALL);
+		g2.setFont(Ui.font(Font.PLAIN, 10));
 		FontMetrics fm = g2.getFontMetrics();
 		g2.setColor(new Color(170, 170, 170));
 		// The peak wins when both don't fit
-		if (fm.stringWidth(caption) + fm.stringWidth(right) + 12 <= w)
+		if (fm.stringWidth(CAPTION) + fm.stringWidth(peak) + 12 <= w)
 		{
-			g2.drawString(caption, 4, fm.getAscent() + 1);
+			g2.drawString(CAPTION, 4, fm.getAscent() + 1);
 		}
-		g2.drawString(right, w - 4 - fm.stringWidth(right), fm.getAscent() + 1);
+		g2.drawString(peak, w - 4 - fm.stringWidth(peak), fm.getAscent() + 1);
 
-		int plotTop = TOP + 2;
-		int plotBottom = h - 3;
-		if (rates.length < 2)
+		int size = history.size();
+		if (size < 2)
 		{
 			String wait = "A point every 30 s...";
-			g2.drawString(wait, (w - fm.stringWidth(wait)) / 2, (plotTop + plotBottom + fm.getAscent()) / 2);
+			g2.drawString(wait, (w - fm.stringWidth(wait)) / 2, (PLOT_TOP + bottom + fm.getAscent()) / 2);
 			g2.dispose();
 			return;
 		}
 
-		// Log scale between the smallest and largest positive values, at least
-		// one power of ten tall so a flat income draws as a flat line
-		double max = 0;
-		double min = Double.MAX_VALUE;
-		for (double r : rates)
-		{
-			max = Math.max(max, r);
-			if (r > 0)
-			{
-				min = Math.min(min, r);
-			}
-		}
-		if (max <= 0)
-		{
-			min = 1;
-			max = 10;
-		}
-		double hi = Math.log10(max);
-		double lo = Math.min(Math.log10(min), hi - 1);
+		// From the smallest to the largest positive value, at least one power of
+		// ten tall so a flat income draws as a flat line
+		double hi = history.peak() > 0 ? Math.log10(history.peak()) : 1;
+		double lo = Math.min(hi - 1, IntStream.range(0, size).mapToDouble(history::rate)
+			.filter(r -> r > 0).map(Math::log10).min().orElse(0));
 
-		double step = (w - 4) / (double) (slots - 1);
-		double x0 = w - 2 - (rates.length - 1) * step;
+		double step = (w - 4) / (double) (IncomeHistory.CAPACITY - 1);
+		double x0 = w - 2 - (size - 1) * step;
 		Path2D line = new Path2D.Double();
-		for (int i = 0; i < rates.length; i++)
+		Path2D area = new Path2D.Double();
+		area.moveTo(x0, bottom);
+		for (int i = 0; i < size; i++)
 		{
 			double x = x0 + i * step;
-			double v = rates[i] > 0 ? Math.log10(rates[i]) : lo;
-			double y = plotBottom - (v - lo) / (hi - lo) * (plotBottom - plotTop);
+			double v = history.rate(i) > 0 ? Math.log10(history.rate(i)) : lo;
+			double y = bottom - (v - lo) / (hi - lo) * (bottom - PLOT_TOP);
 			if (i == 0)
 			{
 				line.moveTo(x, y);
@@ -119,17 +89,16 @@ class IncomeGraph extends JComponent
 			{
 				line.lineTo(x, y);
 			}
-			if (marks[i])
+			area.lineTo(x, y);
+			if (history.prestigeAt(i))
 			{
-				g2.setColor(MARK);
-				g2.drawLine((int) x, plotTop, (int) x, plotBottom);
+				g2.setColor(Ui.alpha(Ui.GOLD, 0.51));
+				g2.drawLine((int) x, PLOT_TOP, (int) x, bottom);
 			}
 		}
-		Path2D area = new Path2D.Double(line);
-		area.lineTo(x0 + (rates.length - 1) * step, plotBottom);
-		area.lineTo(x0, plotBottom);
+		area.lineTo(x0 + (size - 1) * step, bottom);
 		area.closePath();
-		g2.setColor(FILL);
+		g2.setColor(Ui.alpha(LINE, 0.18));
 		g2.fill(area);
 		g2.setColor(LINE);
 		g2.setStroke(new BasicStroke(1.5f));

@@ -3,50 +3,10 @@ package com.skedpojkar.clicker;
 import java.math.BigDecimal;
 import java.util.Locale;
 
-/**
- * Turns Runeclicker's numbers into text for the panel. Kept apart from the
- * panel so it can be unit-tested.
- */
+/** Turns Runeclicker's numbers into text. */
 public final class NumberText
 {
-	private NumberText()
-	{
-	}
-
-	/**
-	 * A whole number with all its digits and thousand separators
-	 * ("1,000,000"), no suffixes and no scientific notation, however large.
-	 * Fractions are dropped.
-	 */
-	public static String format(double value)
-	{
-		if (Double.isNaN(value) || Double.isInfinite(value))
-		{
-			return String.valueOf(value);
-		}
-		// A long holds up to ~9.2 quintillion; prestige costs pass that after
-		// a few ascensions, so bigger values go through BigInteger, which has
-		// no upper limit.
-		if (Math.abs(value) < Long.MAX_VALUE)
-		{
-			return String.format("%,d", (long) value);
-		}
-		return String.format("%,d", new BigDecimal(value).toBigInteger());
-	}
-
-	/** Like {@link #format}, but small values keep one decimal ("0.5", "2", "1,500"). */
-	public static String formatRate(double value)
-	{
-		if (value >= 1_000)
-		{
-			return format(value);
-		}
-		return value == Math.floor(value)
-			? String.valueOf((long) value)
-			: String.format("%.1f", value);
-	}
-
-	// Short-scale names, each 1,000 times the one before, starting at a million
+	// Short-scale names, each 1,000 times the one before
 	private static final String[] LARGE_NAMES = {
 		"million", "billion", "trillion", "quadrillion", "quintillion", "sextillion",
 		"septillion", "octillion", "nonillion", "decillion", "undecillion", "duodecillion",
@@ -54,15 +14,29 @@ public final class NumberText
 		"septendecillion", "octodecillion", "novemdecillion", "vigintillion",
 	};
 
-	/**
-	 * The short form for players who chose it in the config: under a million
-	 * as {@link #format} gives it, above that three decimals (cut off, never
-	 * rounded up) and a name ("1.234 million", "56.789 quadrillion"). Past the last name, scientific
-	 * notation ("1.234e66").
-	 */
+	private NumberText()
+	{
+	}
+
+	/** A whole number with all its digits and thousand separators, however large. Fractions are dropped. */
+	public static String format(double value)
+	{
+		// Through BigInteger, because late prestige costs don't fit in a long
+		return Double.isFinite(value)
+			? String.format("%,d", new BigDecimal(value).toBigInteger())
+			: String.valueOf(value);
+	}
+
+	/** Like {@link #format}, but small values keep one decimal ("0.5", "2", "1,500"). */
+	public static String formatRate(double value)
+	{
+		return value >= 1_000 || value == Math.floor(value) ? format(value) : String.format("%.1f", value);
+	}
+
+	/** Like {@link #format} below a million; above it "1.234 million", and past the last name "1.234e66". */
 	public static String formatShort(double value)
 	{
-		if (Double.isNaN(value) || Double.isInfinite(value) || Math.abs(value) < 1e6)
+		if (!Double.isFinite(value) || Math.abs(value) < 1e6)
 		{
 			return format(value);
 		}
@@ -92,13 +66,13 @@ public final class NumberText
 		}
 		if (s < 3600)
 		{
-			return (s / 60) + "m";
+			return s / 60 + "m";
 		}
 		if (s < 86_400)
 		{
 			return String.format(Locale.ROOT, "%dh %02dm", s / 3600, s % 3600 / 60);
 		}
 		long days = s / 86_400;
-		return days > 999 ? "ages" : days + "d " + (s % 86_400 / 3600) + "h";
+		return days > 999 ? "ages" : days + "d " + s % 86_400 / 3600 + "h";
 	}
 }

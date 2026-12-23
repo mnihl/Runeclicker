@@ -7,13 +7,10 @@ import com.skedpojkar.multiplayer.PartyLeaderboard;
 import com.skedpojkar.panel.MainPanel;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
-import lombok.extern.slf4j.Slf4j;
-import net.runelite.api.Client;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.RuneScapeProfileChanged;
-import net.runelite.client.game.ItemManager;
 import net.runelite.client.party.WSClient;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
@@ -21,7 +18,6 @@ import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.util.ImageUtil;
 
-@Slf4j
 @PluginDescriptor(
 	name = "Runeclicker",
 	description = "Craft runes in an idle sidebar game, unlock upgrades, ascend the Runespan and compare scores with your party.",
@@ -33,22 +29,10 @@ public class RuneClickerPlugin extends Plugin
 	private ClientToolbar clientToolbar;
 
 	@Inject
-	private ConfigManager configManager;
-
-	@Inject
 	private EventBus eventBus;
 
 	@Inject
 	private WSClient wsClient;
-
-	@Inject
-	private ItemManager itemManager;
-
-	@Inject
-	private Client client;
-
-	@Inject
-	private RuneClickerConfig config;
 
 	@Inject
 	private AchievementManager achievementManager;
@@ -65,8 +49,7 @@ public class RuneClickerPlugin extends Plugin
 		eventBus.register(partyLeaderboard);
 		wsClient.registerMessage(PartyClickerScore.class);
 
-		panel = new MainPanel(config, configManager, client, itemManager,
-			partyLeaderboard, achievementManager);
+		panel = injector.getInstance(MainPanel.class);
 		navButton = NavigationButton.builder()
 			.tooltip("Runeclicker")
 			.icon(ImageUtil.loadImageResource(RuneClickerPlugin.class, "icon.png"))
@@ -74,41 +57,36 @@ public class RuneClickerPlugin extends Plugin
 			.panel(panel)
 			.build();
 		clientToolbar.addNavigation(navButton);
-
-		log.info("Runeclicker started");
 	}
 
 	@Override
 	protected void shutDown()
 	{
-		// navButton can be null if startUp failed partway through
-		if (navButton != null)
-		{
-			clientToolbar.removeNavigation(navButton);
-		}
 		wsClient.unregisterMessage(PartyClickerScore.class);
 		eventBus.unregister(partyLeaderboard);
 		partyLeaderboard.setListener(null);
 		partyLeaderboard.stopPublishing();
 		achievementManager.setChangeListener(null);
-		MainPanel oldPanel = panel;
-		if (oldPanel != null)
+		// Both can be null if startUp failed partway through
+		if (navButton != null)
+		{
+			clientToolbar.removeNavigation(navButton);
+		}
+		if (panel != null)
 		{
 			// Swing objects belong to the Swing thread. RuneLite normally calls
 			// shutDown() on it, so this saves before a restarted plugin loads
 			if (SwingUtilities.isEventDispatchThread())
 			{
-				oldPanel.shutDown();
+				panel.shutDown();
 			}
 			else
 			{
-				SwingUtilities.invokeLater(oldPanel::shutDown);
+				SwingUtilities.invokeLater(panel::shutDown);
 			}
 		}
 		panel = null;
 		navButton = null;
-
-		log.info("Runeclicker stopped");
 	}
 
 	/** Clicker progress and achievements are stored per character, so re-read them when the character changes. */

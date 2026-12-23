@@ -1,5 +1,6 @@
 package com.skedpojkar.achievements;
 
+import java.util.Arrays;
 import java.util.Set;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -34,14 +35,6 @@ public enum Achievement
 	/** Only current solo achievements affect income. Older saves can also contain retired IDs. */
 	public static int bonusCount(Set<String> unlocked)
 	{
-		int count = 0;
-		for (Achievement achievement : values())
-		{
-			if (achievement != PARTY_CHAMPION && unlocked.contains(achievement.name()))
-			{
-				count++;
-			}
-		}
-		return count;
+		return (int) Arrays.stream(values()).filter(a -> a != PARTY_CHAMPION && unlocked.contains(a.name())).count();
 	}
 }

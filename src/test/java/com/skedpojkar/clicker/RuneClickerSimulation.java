@@ -1,10 +1,15 @@
 package com.skedpojkar.clicker;
 
 import static com.skedpojkar.clicker.RuneClickerGame.*;
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
+import java.util.stream.LongStream;
 import org.junit.Test;
 
 /**
@@ -46,33 +51,22 @@ public class RuneClickerSimulation
 	{
 		System.out.println(report(0, 2));
 		System.out.println(report(3, 2));
-
-		for (long[] tiers : simulate(3, 2, 1))
-		{
-			assertEquals(MAX_TIER + 1, tiers.length);
-			for (long seconds : tiers)
-			{
-				assertTrue(seconds > 0);
-			}
-		}
 	}
 
 	/** A printable table of time per tier, for each of the first {@code ascensions} runs. */
 	public static String report(int clicksPerSecond, int ascensions)
 	{
 		long[][] runs = simulate(clicksPerSecond, ascensions, 1);
-		StringBuilder sb = new StringBuilder();
-		sb.append("Runeclicker pacing at ").append(clicksPerSecond).append(" clicks/s\n");
+		StringBuilder sb = new StringBuilder("Runeclicker pacing at " + clicksPerSecond + " clicks/s\n");
 		for (int run = 0; run < runs.length; run++)
 		{
-			long total = 0;
 			sb.append("  Run ").append(run + 1).append(run == 0 ? "" : " (attunement x" + run + ")").append('\n');
 			for (int tier = 0; tier <= MAX_TIER; tier++)
 			{
-				total += runs[run][tier];
+				assertTrue(runs[run][tier] > 0);
 				sb.append(String.format("    %-7s %10s%n", RUNE_NAMES[tier], duration(runs[run][tier])));
 			}
-			sb.append(String.format("    %-7s %10s%n", "TOTAL", duration(total)));
+			sb.append(String.format("    %-7s %10s%n", "TOTAL", duration(LongStream.of(runs[run]).sum())));
 		}
 		return sb.toString();
 	}
@@ -161,10 +155,7 @@ public class RuneClickerSimulation
 			playOneSecond(game, now, clicksPerSecond, game.prestigeCost());
 			if (game.prestige())
 			{
-				while (game.buyPerk(PERK_ATTUNEMENT))
-				{
-					// spend every Runespan point on the income perk
-				}
+				game.buyPerk(PERK_ATTUNEMENT); // false until the first ascension
 			}
 
 			seconds[run][tier]++;
@@ -178,108 +169,89 @@ public class RuneClickerSimulation
 		return seconds;
 	}
 
-	// Purchase numbering for the shopper: upgrades first, then the next pouch,
-	// then the synergies, then the building upgrades (building * 5 + k)
-	private static final int POUCH_CHOICE = UPGRADE_NAMES.length;
-	private static final int FIRST_SYNERGY_CHOICE = POUCH_CHOICE + 1;
-	private static final int FIRST_BUILDING_UPGRADE_CHOICE = FIRST_SYNERGY_CHOICE + SYNERGY_NAMES.length;
-	private static final int CHOICE_COUNT = FIRST_BUILDING_UPGRADE_CHOICE
-		+ UPGRADE_NAMES.length * BUILDING_UPGRADES_PER_BUILDING;
+	/** Something the shopper can buy. */
+	private static final class Purchase
+	{
+		final Predicate<RuneClickerGame> forSale;
+		final ToDoubleFunction<RuneClickerGame> cost;
+		final Consumer<RuneClickerGame> buy;
+
+		Purchase(Predicate<RuneClickerGame> forSale, ToDoubleFunction<RuneClickerGame> cost, Consumer<RuneClickerGame> buy)
+		{
+			this.forSale = forSale;
+			this.cost = cost;
+			this.buy = buy;
+		}
+	}
+
+	private static final List<Purchase> PURCHASES = new ArrayList<>();
+
+	static
+	{
+		for (int i = 0; i < UPGRADE_NAMES.length; i++)
+		{
+			int idx = i;
+			PURCHASES.add(new Purchase(g -> g.isUpgradeUnlocked(idx), g -> g.upgradeCost(idx), g -> g.buyUpgrade(idx, 1)));
+		}
+		PURCHASES.add(new Purchase(g -> !g.hasAllPouches(), RuneClickerGame::nextPouchCost, RuneClickerGame::buyPouch));
+		for (int i = 0; i < SYNERGY_NAMES.length; i++)
+		{
+			int idx = i;
+			PURCHASES.add(new Purchase(g -> !g.isSynergyOwned(idx) && g.isSynergyOffered(idx),
+				g -> SYNERGY_COSTS[idx], g -> g.buySynergy(idx)));
+		}
+		for (int i = BUILDING_UPGRADES_PER_BUILDING; i < UPGRADE_NAMES.length * BUILDING_UPGRADES_PER_BUILDING; i++)
+		{
+			int b = i / BUILDING_UPGRADES_PER_BUILDING;
+			int k = i % BUILDING_UPGRADES_PER_BUILDING;
+			PURCHASES.add(new Purchase(g -> !g.isBuildingUpgradeOwned(b, k) && g.isBuildingUpgradeOffered(b, k),
+				g -> buildingUpgradeCost(b, k), g -> g.buyBuildingUpgrade(b, k)));
+		}
+	}
 
 	/**
-	 * Buys, repeatedly, the affordable purchase that pays for itself fastest —
-	 * but only purchases that bring {@code goal} points closer rather than
-	 * delaying it. What a purchase is worth is measured by trying it on a copy
-	 * of the game, so milestones and synergies are counted without this class
-	 * repeating their rules.
+	 * Buys, repeatedly, the affordable purchase that pays for itself fastest,
+	 * if it brings {@code goal} points closer. What one is worth is measured by
+	 * trying it on a copy of the game, so no rules are repeated here.
 	 */
 	private static void shop(RuneClickerGame game, long now, int clicksPerSecond, double goal)
 	{
 		double clickRate = clicksPerSecond * AVERAGE_CLICK_FACTOR;
-		while (true)
+		while (game.getPoints() < goal)
 		{
 			double income = income(game, now, clickRate);
-			double missing = goal - game.getPoints();
-			if (missing <= 0)
-			{
-				return;
-			}
 			// A purchase is worth it if cost / extra income is under this
-			double bestPayback = income > 0 ? missing / income : Double.MAX_VALUE;
-
-			int best = -1;
-			for (int choice = 0; choice < CHOICE_COUNT; choice++)
+			double bestPayback = income > 0 ? (goal - game.getPoints()) / income : Double.MAX_VALUE;
+			String state = game.serialize();
+			Purchase best = null;
+			for (Purchase purchase : PURCHASES)
 			{
-				double cost = costOf(game, choice);
-				if (cost > game.getPoints())
+				if (!purchase.forSale.test(game) || purchase.cost.applyAsDouble(game) > game.getPoints())
 				{
-					continue; // unaffordable, locked or already owned
+					continue;
 				}
-				RuneClickerGame trial = game.copy();
-				buy(trial, choice);
+				RuneClickerGame trial = new RuneClickerGame(null);
+				trial.load(state);
+				purchase.buy.accept(trial);
 				double gain = income(trial, now, clickRate) - income;
-				if (gain > 0 && cost / gain < bestPayback)
+				double payback = purchase.cost.applyAsDouble(game) / gain;
+				if (gain > 0 && payback < bestPayback)
 				{
-					best = choice;
-					bestPayback = cost / gain;
+					best = purchase;
+					bestPayback = payback;
 				}
 			}
-
-			if (best < 0)
+			if (best == null)
 			{
 				return;
 			}
-			buy(game, best);
+			best.buy.accept(game);
 		}
 	}
 
 	private static double income(RuneClickerGame game, long now, double clickRate)
 	{
 		return game.pointsPerSecondExpected(now) + clickRate * game.pointsPerClick(now);
-	}
-
-	/** The price of a purchase, or infinity if it isn't for sale right now. */
-	private static double costOf(RuneClickerGame game, int choice)
-	{
-		if (choice < POUCH_CHOICE)
-		{
-			return game.isUpgradeUnlocked(choice) ? game.upgradeCost(choice) : Double.POSITIVE_INFINITY;
-		}
-		if (choice == POUCH_CHOICE)
-		{
-			return game.hasAllPouches() ? Double.POSITIVE_INFINITY : game.nextPouchCost();
-		}
-		if (choice < FIRST_BUILDING_UPGRADE_CHOICE)
-		{
-			int synergy = choice - FIRST_SYNERGY_CHOICE;
-			return game.isSynergyOwned(synergy) || !game.isSynergyOffered(synergy)
-				? Double.POSITIVE_INFINITY : SYNERGY_COSTS[synergy];
-		}
-		int building = (choice - FIRST_BUILDING_UPGRADE_CHOICE) / BUILDING_UPGRADES_PER_BUILDING;
-		int k = (choice - FIRST_BUILDING_UPGRADE_CHOICE) % BUILDING_UPGRADES_PER_BUILDING;
-		return game.isBuildingUpgradeOwned(building, k) || !game.isBuildingUpgradeOffered(building, k)
-			? Double.POSITIVE_INFINITY : buildingUpgradeCost(building, k);
-	}
-
-	private static void buy(RuneClickerGame game, int choice)
-	{
-		if (choice < POUCH_CHOICE)
-		{
-			game.buyUpgrade(choice, false);
-		}
-		else if (choice == POUCH_CHOICE)
-		{
-			game.buyPouch();
-		}
-		else if (choice < FIRST_BUILDING_UPGRADE_CHOICE)
-		{
-			game.buySynergy(choice - FIRST_SYNERGY_CHOICE);
-		}
-		else
-		{
-			int building = (choice - FIRST_BUILDING_UPGRADE_CHOICE) / BUILDING_UPGRADES_PER_BUILDING;
-			game.buyBuildingUpgrade(building, (choice - FIRST_BUILDING_UPGRADE_CHOICE) % BUILDING_UPGRADES_PER_BUILDING);
-		}
 	}
 
 	private static String duration(long seconds)

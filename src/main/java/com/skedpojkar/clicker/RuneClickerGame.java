@@ -1,21 +1,17 @@
 package com.skedpojkar.clicker;
 
+import com.google.common.primitives.Ints;
 import java.util.Arrays;
 import java.util.Random;
+import java.util.stream.IntStream;
 import lombok.AccessLevel;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /**
- * The rules and state of Runeclicker, with no UI and no RuneLite in it — so
- * it can be unit-tested and simulated without a game client. The side panel
- * ({@code RuneClickerPanel}) owns one of these and only draws it.
- *
- * Anything time-limited (Daeyalt boost, golden frenzy) takes the current time
- * as a parameter instead of reading the clock, and all randomness comes from
- * the {@link Random} passed in, so tests can control both.
- *
- * All numbers are balance constants meant to be tuned — see
- * RUNECLICKER_DESIGN.md.
+ * The rules and state of Runeclicker, with no UI and no RuneLite in it. Time
+ * and randomness are passed in, so tests and the simulation control both.
+ * The constants are balance numbers; RUNECLICKER_DESIGN.md explains them.
  */
 @Getter
 public class RuneClickerGame
@@ -31,17 +27,13 @@ public class RuneClickerGame
 	public static final int MAX_TIER = RUNE_NAMES.length - 1;
 	public static final int NATURE_TIER = 9;
 
-	// Each rune tier multiplies building income by this, and click income by
-	// the smaller CLICK_TIER_BASE: clicking carries the early tiers, buildings
-	// the late ones (Wrath: buildings x292, clicks x23).
+	// Income multiplier per rune tier; clicks get less than buildings
 	public static final double TIER_INCOME_BASE = 1.5;
 	public static final double CLICK_TIER_BASE = 1.25;
-	// Runespan attunement perk: all income x this, per level
 	public static final double ATTUNEMENT_MULTIPLIER = 3;
 
-	// Repeatable shop upgrades: cost = base * 1.15^owned. Index 0 adds to
-	// points per click; the rest generate points per second. The talisman is
-	// named after the current tier's rune ("Mind talisman", ...).
+	// Repeatable shop upgrades: cost = base * 1.15^owned. Index 0 adds to points
+	// per click and is named after the current rune; the rest earn per second.
 	public static final String[] UPGRADE_NAMES = {
 		"talisman", "Rune essence miner", "Pure essence miner",
 		"Abyssal leech", "ZMI altar trips", "Wicked hood",
@@ -55,17 +47,12 @@ public class RuneClickerGame
 		0, 0.5, 2, 8, 30, 150,
 		750, 4_000, 20_000, 100_000,
 	};
-	// The rune tier at which each upgrade appears in the shop (0 = from the
-	// start). The four big buildings arrive at Fire, Chaos, Law and Soul, so
-	// prestiging keeps unlocking something new.
+	// The rune tier from which each upgrade is sold, in rising order
 	public static final int[] UPGRADE_UNLOCK_TIERS = {0, 0, 0, 0, 0, 0, 4, 7, 10, 13};
 	public static final double UPGRADE_COST_GROWTH = 1.15;
 
-	// Building upgrades: one-off purchases, five per idle building, each
-	// doubling that building's output. Upgrade k appears in the shop once
-	// BUILDING_UPGRADE_COUNTS[k] of the building are owned and costs the
-	// building's base cost x BUILDING_UPGRADE_COST_FACTORS[k]. They reset on
-	// prestige like the rest of the shop. Names are [building][k].
+	// Building upgrades: one-off, each doubling one building. Upgrade k is sold
+	// once COUNTS[k] are owned, for the base cost x COST_FACTORS[k].
 	public static final int[] BUILDING_UPGRADE_COUNTS = {1, 10, 25, 50, 100};
 	public static final double[] BUILDING_UPGRADE_COST_FACTORS = {10, 50, 500, 50_000, 5_000_000};
 	public static final int BUILDING_UPGRADES_PER_BUILDING = BUILDING_UPGRADE_COUNTS.length;
@@ -82,14 +69,8 @@ public class RuneClickerGame
 		{"Floating essence", "Runespan islands", "Siphon nodes", "Esswraith hunting", "Runespan mastery"},
 	};
 
-	// Synergies: one-off shop purchases that make buildings boost each other.
-	// A building synergy gives its target building +SYNERGY_PERCENT_PER_SOURCE
-	// output for every one of its source building owned — each building feeds
-	// the next bigger one, so the cheap ones stay worth buying. The last entry
-	// is the click synergy: every click also earns a share of one second of
-	// building income, so clicking keeps mattering late. Like the rest of the
-	// shop they reset on prestige. A synergy is offered once its target's rune
-	// tier is reached and at least one of the target is owned.
+	// Synergies: one-off. The target building gets +2% for every source building
+	// owned. The last one instead adds a share of building income to each click.
 	public static final String[] SYNERGY_NAMES = {
 		"Essence sorting", "Essence bait", "Abyssal shortcuts", "Ourania offcuts",
 		"Hooded runners", "Blood trail", "Blood for the rift", "Guardian siphons",
@@ -112,25 +93,22 @@ public class RuneClickerGame
 	public static final String[] POUCH_NAMES = {"Small pouch", "Medium pouch", "Large pouch", "Giant pouch", "Colossal pouch"};
 	public static final double[] POUCH_COSTS = {500, 5_000, 50_000, 500_000, 5_000_000};
 
-	// Daeyalt shard infusion: one-off purchase, then an activatable x2 boost
+	// Daeyalt: bought once, then an activatable x2 boost
 	public static final double DAEYALT_COST = 25_000;
 	public static final int DAEYALT_BOOST_SECONDS = 60;
 	public static final int DAEYALT_COOLDOWN_SECONDS = 300;
 
-	// Clicks have a small chance to crit for x10
 	public static final double CRIT_CHANCE = 0.05;
 	public static final int CRIT_MULTIPLIER = 10;
 
-	// Golden rune: appears at a random interval, stays clickable briefly.
-	// Reward is a points jackpot or a temporary x7 frenzy, 50/50.
+	// Golden rune: a points jackpot or a temporary frenzy, 50/50
 	public static final int GOLDEN_MIN_WAIT_S = 180;
 	public static final int GOLDEN_EXTRA_WAIT_S = 420;
 	public static final int GOLDEN_VISIBLE_S = 10;
 	public static final int FRENZY_SECONDS = 30;
 	public static final int FRENZY_MULTIPLIER = 7;
 
-	// Dark runes: some appearances are a dark rune instead of a golden one.
-	// Clicking one is a gamble; leaving it alone is safe.
+	// Dark rune: sometimes appears instead of a golden one, and is a gamble
 	public static final double DARK_CHANCE = 0.2;
 	public static final double DARK_JACKPOT_CHANCE = 0.45;
 	public static final double DARK_WRATH_CHANCE = 0.15; // the rest is a drain
@@ -140,30 +118,30 @@ public class RuneClickerGame
 	public static final int DRAIN_SECONDS = 30;
 	public static final double DRAIN_MULTIPLIER = 0.5;
 
-	/** What a dark rune did when clicked. */
 	public enum DarkOutcome
 	{
 		JACKPOT, WRATH_FRENZY, DRAIN
 	}
 
-	/** One click on a dark rune: what happened, and the points gained (jackpot only). */
+	/** One click on a dark rune; {@code gained} is 0 unless it was a jackpot. */
+	@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 	public static final class DarkCatch
 	{
 		public final DarkOutcome outcome;
 		public final double gained;
-
-		DarkCatch(DarkOutcome outcome, double gained)
-		{
-			this.outcome = outcome;
-			this.gained = gained;
-		}
 	}
 
-	// Every Runeclicker achievement unlocked adds this much to all income
+	/** One click of the rune. */
+	@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
+	public static final class Click
+	{
+		public final double gained;
+		public final boolean crit;
+	}
+
 	public static final double ACHIEVEMENT_BONUS_PERCENT = 1;
 
-	// Runespan perks, bought with points earned by ascending (1 each).
-	// AUTO_CLICK and ATTUNEMENT are repeatable; the rest are one-offs.
+	// Runespan perks, 1 point each
 	public static final int PERK_AUTO_CLICK = 0;
 	public static final int PERK_POUCH_KEEPER = 1;
 	public static final int PERK_PERFECT_ZMI = 2;
@@ -186,47 +164,19 @@ public class RuneClickerGame
 		"Every rune tier starts with 10 of each of the first five buildings.",
 	};
 	public static final boolean[] PERK_REPEATABLE = {true, false, false, false, true, false, false};
-	// Guild records keeps building upgrades below this index; Head start gives
-	// HEAD_START_COUNT of each building from 1 up to HEAD_START_BUILDINGS
 	public static final int GUILD_RECORDS_UPGRADES = 2;
 	public static final int HEAD_START_BUILDINGS = 5;
 	public static final int HEAD_START_COUNT = 10;
 
-	// Prestige cost for a tier = the real OSRS experience for that tier's level
-	// below, times PRESTIGE_TIER_FACTOR^tier. Income grows every prestige while
-	// shop prices stay flat, and bigger buildings unlock on the way up, so the
-	// cost has to grow much faster than income or later tiers take seconds.
-	// The levels were fitted with RuneClickerSimulation so each tier takes about
-	// 1.3x as long as the one before, about 23 logged-in hours to the first
-	// ascension at one click a second. They are not strictly rising: a tier that
-	// unlocks a new building needs a jump, the tiers after it less. What must
-	// rise is the resulting cost (a test checks that). Levels above 126 are
-	// fine: the experience formula simply continues. To retune: run
-	// RuneClickerSimulation with the arguments "fit 5.4 1.3 1" for a suggested
-	// table, or change a level and read the pacing table. One level is ~10%
-	// more cost.
+	// Prestige cost = OSRS experience for the tier's level x 3^tier x 6.5^ascensions.
+	// The levels are fitted for pacing and needn't rise, but the costs must. To
+	// retune, run RuneClickerSimulation with "fit 5.4 1.3 1".
 	public static final int[] PRESTIGE_LEVELS = {
 		28, 30, 28, 30, 34, 41, 52, 68, 87, 98, 115, 118, 120, 135, 133,
 	};
 	public static final double PRESTIGE_TIER_FACTOR = 3.0;
-	// Each completed ascension multiplies all prestige costs. It must be well
-	// above attunement's x3 income per level, or every ascension makes the next
-	// run easier than the last (6.5 makes run 2 slightly slower than run 1).
-	// 1.0 disables.
+	// Must stay well above attunement's x3, or each run is easier than the last
 	public static final double ASCENSION_COST_FACTOR = 6.5;
-
-	/** What one click of the rune produced. */
-	public static final class Click
-	{
-		public final double gained;
-		public final boolean crit;
-
-		Click(double gained, boolean crit)
-		{
-			this.gained = gained;
-			this.crit = crit;
-		}
-	}
 
 	@Getter(AccessLevel.NONE)
 	private final Random random;
@@ -248,10 +198,9 @@ public class RuneClickerGame
 	@Getter(AccessLevel.NONE)
 	private final int[] perkCounts = new int[PERK_NAMES.length];
 	@Getter(AccessLevel.NONE)
-	private final boolean[] synergyOwned = new boolean[SYNERGY_NAMES.length];
-	/** Owned building upgrades: bit (building * 5 + k) is set when owned. */
+	private int synergyMask; // bit s: synergy s is owned
 	@Getter(AccessLevel.NONE)
-	private long buildingUpgradeMask;
+	private long buildingUpgradeMask; // bit (building * 5 + k): its upgrade k is owned
 
 	// Not persisted: temporary boosts end when the client closes
 	private long daeyaltBoostEndMs;
@@ -259,7 +208,7 @@ public class RuneClickerGame
 	private long frenzyEndMs;
 	private int frenzyMultiplier = FRENZY_MULTIPLIER;
 	private long drainEndMs;
-	// Not persisted: the panel sets it from the achievements it finds unlocked
+	// Not persisted: the panel sets it from the unlocked achievements
 	private int achievementBonusCount;
 
 	public RuneClickerGame(Random random)
@@ -277,49 +226,34 @@ public class RuneClickerGame
 		return perkCounts[idx];
 	}
 
-	public boolean isSynergyOwned(int idx)
+	private boolean hasPerk(int idx)
 	{
-		return synergyOwned[idx];
+		return perkCounts[idx] > 0;
 	}
 
 	// ---- Income ----
 
-	/** The rune tier's multiplier on building income: 1.5^tier. */
+	/** What the rune tier multiplies building income by. */
 	public double tierMultiplier()
 	{
 		return Math.pow(TIER_INCOME_BASE, tier);
 	}
 
-	/** The rune tier's multiplier on click income: 1.25^tier, smaller than buildings get. */
+	/** What the rune tier multiplies click income by. */
 	public double clickTierMultiplier()
 	{
 		return Math.pow(CLICK_TIER_BASE, tier);
 	}
 
-	/**
-	 * Applies to ALL income, clicks and idle alike: x3 per Runespan attunement
-	 * perk, +1% per Runeclicker achievement, x2 during Daeyalt, x7 during a
-	 * golden frenzy (x15 during a wrath frenzy), x0.5 while drained.
-	 */
+	/** Everything that applies to all income, clicks and idle alike. */
 	public double boostMultiplier(long nowMs)
 	{
-		double mult = Math.pow(ATTUNEMENT_MULTIPLIER, perkCounts[PERK_ATTUNEMENT]) * achievementMultiplier();
-		if (isDaeyaltActive(nowMs))
-		{
-			mult *= 2;
-		}
-		if (isFrenzyActive(nowMs))
-		{
-			mult *= frenzyMultiplier;
-		}
-		if (isDrainActive(nowMs))
-		{
-			mult *= DRAIN_MULTIPLIER;
-		}
-		return mult;
+		return Math.pow(ATTUNEMENT_MULTIPLIER, perkCounts[PERK_ATTUNEMENT]) * achievementMultiplier()
+			* (isDaeyaltActive(nowMs) ? 2 : 1)
+			* (isFrenzyActive(nowMs) ? frenzyMultiplier : 1)
+			* (isDrainActive(nowMs) ? DRAIN_MULTIPLIER : 1);
 	}
 
-	/** How many Runeclicker achievements are unlocked; each adds 1% to all income. */
 	public void setAchievementBonusCount(int count)
 	{
 		achievementBonusCount = Math.max(0, count);
@@ -330,103 +264,36 @@ public class RuneClickerGame
 		return 1 + achievementBonusCount * ACHIEVEMENT_BONUS_PERCENT / 100;
 	}
 
-	/** Everything building income is multiplied by: the tier's multiplier and the boosts. */
+	/** Everything building income is multiplied by. */
 	public double globalMultiplier(long nowMs)
 	{
 		return tierMultiplier() * boostMultiplier(nowMs);
 	}
 
-	/** Points per click without crits: (1 + talismans) x 2^pouches x 1.25^tier, plus Practised hands, x boosts. */
+	/** Points per click without crits. */
 	public double pointsPerClick(long nowMs)
 	{
-		double base = 1 + upgradeCounts[0];
-		double perClick = base * Math.pow(2, pouchLevel) * clickTierMultiplier();
-		if (synergyOwned[SYNERGY_CLICK])
+		double perClick = (1 + upgradeCounts[0]) * Math.pow(2, pouchLevel) * clickTierMultiplier();
+		if (isSynergyOwned(SYNERGY_CLICK))
 		{
-			perClick += SYNERGY_CLICK_SHARE * buildingIncomeExpected() * tierMultiplier();
+			perClick += SYNERGY_CLICK_SHARE * buildingIncome(zmiYieldFactor()) * tierMultiplier();
 		}
 		return perClick * boostMultiplier(nowMs);
 	}
 
+	/** The share of its output ZMI yields on average. */
 	public double zmiYieldFactor()
 	{
-		return perkCounts[PERK_PERFECT_ZMI] > 0 ? 1 : 1 - ZMI_FAIL_CHANCE;
+		return hasPerk(PERK_PERFECT_ZMI) ? 1 : 1 - ZMI_FAIL_CHANCE;
 	}
 
-	// ---- Building upgrades ----
-
-	private static int buildingUpgradeBit(int building, int k)
-	{
-		return building * BUILDING_UPGRADES_PER_BUILDING + k;
-	}
-
-	public boolean isBuildingUpgradeOwned(int building, int k)
-	{
-		return (buildingUpgradeMask & (1L << buildingUpgradeBit(building, k))) != 0;
-	}
-
-	/** How many of a building's upgrades are owned (each doubles it). */
-	public int ownedBuildingUpgrades(int building)
-	{
-		int owned = 0;
-		for (int k = 0; k < BUILDING_UPGRADES_PER_BUILDING; k++)
-		{
-			if (isBuildingUpgradeOwned(building, k))
-			{
-				owned++;
-			}
-		}
-		return owned;
-	}
-
-	public int ownedBuildingUpgradeCount()
-	{
-		return Long.bitCount(buildingUpgradeMask);
-	}
-
-	public static double buildingUpgradeCost(int building, int k)
-	{
-		return UPGRADE_BASE_COSTS[building] * BUILDING_UPGRADE_COST_FACTORS[k];
-	}
-
-	/** True once enough of the building are owned for this upgrade to be sold (owned or not). */
-	public boolean isBuildingUpgradeOffered(int building, int k)
-	{
-		return building >= 1 && building < UPGRADE_NAMES.length && isUpgradeUnlocked(building)
-			&& upgradeCounts[building] >= BUILDING_UPGRADE_COUNTS[k];
-	}
-
-	public boolean buyBuildingUpgrade(int building, int k)
-	{
-		double cost = buildingUpgradeCost(building, k);
-		if (isBuildingUpgradeOwned(building, k) || !isBuildingUpgradeOffered(building, k) || points < cost)
-		{
-			return false;
-		}
-		points -= cost;
-		buildingUpgradeMask |= 1L << buildingUpgradeBit(building, k);
-		return true;
-	}
-
-	/**
-	 * What all owned of an idle building produce per second, its upgrades
-	 * included but not synergies or the global multiplier.
-	 */
-	public double buildingOutput(int idx)
-	{
-		return UPGRADE_IDLE_RATES[idx] * upgradeCounts[idx] * Math.pow(2, ownedBuildingUpgrades(idx));
-	}
-
-	/**
-	 * What owned synergies multiply this building's output by: 1, plus 2% for
-	 * every source building owned, for each owned synergy that targets it.
-	 */
+	/** What owned synergies multiply this building's output by. */
 	public double synergyMultiplier(int idx)
 	{
 		double percent = 0;
 		for (int s = 0; s < SYNERGY_NAMES.length; s++)
 		{
-			if (synergyOwned[s] && SYNERGY_TARGETS[s] == idx)
+			if (isSynergyOwned(s) && SYNERGY_TARGETS[s] == idx)
 			{
 				percent += SYNERGY_PERCENT_PER_SOURCE * upgradeCounts[SYNERGY_SOURCES[s]];
 			}
@@ -434,31 +301,34 @@ public class RuneClickerGame
 		return 1 + percent / 100;
 	}
 
-	/**
-	 * What all owned of an idle building produce per second right now:
-	 * upgrades and synergies included, before the global multiplier.
-	 */
+	/** What all owned of a building produce per second, before the global multiplier. */
 	public double buildingRate(int idx)
 	{
-		return buildingOutput(idx) * synergyMultiplier(idx);
+		return UPGRADE_IDLE_RATES[idx] * upgradeCounts[idx] * Math.pow(2, ownedBuildingUpgrades(idx))
+			* synergyMultiplier(idx);
 	}
 
-	/** All buildings together per second (ZMI at its average yield), before the global multiplier. */
-	private double buildingIncomeExpected()
+	/** All buildings together per second, before the global multiplier. */
+	private double buildingIncome(double zmiYield)
 	{
 		double sum = 0;
 		for (int i = 1; i < UPGRADE_NAMES.length; i++)
 		{
-			sum += buildingRate(i) * (i == ZMI_INDEX ? zmiYieldFactor() : 1);
+			sum += buildingRate(i) * (i == ZMI_INDEX ? zmiYield : 1);
 		}
 		return sum;
 	}
 
-	/** Expected idle income per second (ZMI at its average yield; auto-clicks included). */
+	private double idleIncome(double zmiYield, long nowMs)
+	{
+		return buildingIncome(zmiYield) * globalMultiplier(nowMs)
+			+ perkCounts[PERK_AUTO_CLICK] * pointsPerClick(nowMs);
+	}
+
+	/** Idle income per second with ZMI at its average yield, auto-clicks included. */
 	public double pointsPerSecondExpected(long nowMs)
 	{
-		return buildingIncomeExpected() * globalMultiplier(nowMs)
-			+ perkCounts[PERK_AUTO_CLICK] * pointsPerClick(nowMs);
+		return idleIncome(zmiYieldFactor(), nowMs);
 	}
 
 	/** Adds points to both the spendable balance and the lifetime total. */
@@ -468,7 +338,6 @@ public class RuneClickerGame
 		lifetimePoints += amount;
 	}
 
-	/** One click of the rune: a small chance to crit for x10. */
 	public Click click(long nowMs)
 	{
 		totalClicks++;
@@ -483,96 +352,118 @@ public class RuneClickerGame
 		return new Click(gained, crit);
 	}
 
-	/**
-	 * One second of idle income. ZMI rolls its 10% failure here, so this is
-	 * the real (random) income, not the expected figure. Returns what was earned.
-	 */
+	/** One second of real idle income: ZMI rolls its failure here. Returns what was earned. */
 	public double tick(long nowMs)
 	{
-		double income = 0;
-		for (int i = 1; i < UPGRADE_NAMES.length; i++)
-		{
-			double rate = buildingRate(i);
-			if (i == ZMI_INDEX && perkCounts[PERK_PERFECT_ZMI] == 0
-				&& random.nextDouble() < ZMI_FAIL_CHANCE)
-			{
-				rate = 0; // it's random, it's ZMI
-			}
-			income += rate;
-		}
-		income *= globalMultiplier(nowMs);
-		// Wizard Finix clicks for you (full click value, crits not included)
-		income += perkCounts[PERK_AUTO_CLICK] * pointsPerClick(nowMs);
+		boolean zmiFails = !hasPerk(PERK_PERFECT_ZMI) && random.nextDouble() < ZMI_FAIL_CHANCE;
+		double income = idleIncome(zmiFails ? 0 : 1, nowMs);
 		gainPoints(income);
 		return income;
 	}
 
 	// ---- Shop ----
 
+	/** Takes the cost from the balance, or returns false if there isn't enough. */
+	private boolean spend(double cost)
+	{
+		if (points < cost)
+		{
+			return false;
+		}
+		points -= cost;
+		return true;
+	}
+
 	public double upgradeCost(int idx)
 	{
 		return UPGRADE_BASE_COSTS[idx] * Math.pow(UPGRADE_COST_GROWTH, upgradeCounts[idx]);
 	}
 
-	/** False while the current rune tier is too low for this upgrade to be sold. */
 	public boolean isUpgradeUnlocked(int idx)
 	{
 		return tier >= UPGRADE_UNLOCK_TIERS[idx];
 	}
 
-	/** The first upgrade the current tier doesn't sell yet, or -1 if everything is unlocked. */
+	/** The first upgrade the current tier doesn't sell yet, or -1. */
 	public int nextLockedUpgrade()
 	{
-		for (int i = 0; i < UPGRADE_NAMES.length; i++)
-		{
-			if (!isUpgradeUnlocked(i))
-			{
-				return i;
-			}
-		}
-		return -1;
+		return IntStream.range(0, UPGRADE_NAMES.length).filter(i -> !isUpgradeUnlocked(i)).findFirst().orElse(-1);
 	}
 
-	/** Buys one (or up to {@link #BULK_BUY_COUNT}) of an upgrade. Returns how many were bought. */
-	public int buyUpgrade(int idx, boolean bulk)
+	/** The building that first appears in the shop at this rune tier, or -1. */
+	public static int upgradeUnlockingAt(int tier)
 	{
-		if (!isUpgradeUnlocked(idx))
-		{
-			return 0;
-		}
-		int toBuy = bulk ? BULK_BUY_COUNT : 1;
+		return tier > 0 ? Ints.indexOf(UPGRADE_UNLOCK_TIERS, tier) : -1;
+	}
+
+	/** Buys up to {@code max} of an upgrade, as far as the points go. Returns how many were bought. */
+	public int buyUpgrade(int idx, int max)
+	{
 		int bought = 0;
-		for (int i = 0; i < toBuy; i++)
+		while (bought < max && isUpgradeUnlocked(idx) && spend(upgradeCost(idx)))
 		{
-			double cost = upgradeCost(idx);
-			if (points < cost)
-			{
-				break;
-			}
-			points -= cost;
 			upgradeCounts[idx]++;
 			bought++;
 		}
 		return bought;
 	}
 
-	/**
-	 * True once a synergy can be bought: its target building's rune tier is
-	 * reached and at least one of the target is owned (the click synergy needs
-	 * any one building). Says nothing about whether it is already owned.
-	 */
+	private static long buildingUpgradeBit(int building, int k)
+	{
+		return 1L << (building * BUILDING_UPGRADES_PER_BUILDING + k);
+	}
+
+	public boolean isBuildingUpgradeOwned(int building, int k)
+	{
+		return (buildingUpgradeMask & buildingUpgradeBit(building, k)) != 0;
+	}
+
+	/** How many of one building's upgrades are owned. */
+	public int ownedBuildingUpgrades(int building)
+	{
+		long all = buildingUpgradeBit(building + 1, 0) - buildingUpgradeBit(building, 0);
+		return Long.bitCount(buildingUpgradeMask & all);
+	}
+
+	/** How many building upgrades are owned in total. */
+	public int ownedBuildingUpgradeCount()
+	{
+		return Long.bitCount(buildingUpgradeMask);
+	}
+
+	public static double buildingUpgradeCost(int building, int k)
+	{
+		return UPGRADE_BASE_COSTS[building] * BUILDING_UPGRADE_COST_FACTORS[k];
+	}
+
+	/** Whether enough of the building are owned for this upgrade to be sold (owned or not). */
+	public boolean isBuildingUpgradeOffered(int building, int k)
+	{
+		return building >= 1 && isUpgradeUnlocked(building) && upgradeCounts[building] >= BUILDING_UPGRADE_COUNTS[k];
+	}
+
+	public boolean buyBuildingUpgrade(int building, int k)
+	{
+		if (isBuildingUpgradeOwned(building, k) || !isBuildingUpgradeOffered(building, k)
+			|| !spend(buildingUpgradeCost(building, k)))
+		{
+			return false;
+		}
+		buildingUpgradeMask |= buildingUpgradeBit(building, k);
+		return true;
+	}
+
+	public boolean isSynergyOwned(int idx)
+	{
+		return (synergyMask & 1 << idx) != 0;
+	}
+
+	/** Whether a synergy is sold (owned or not): it needs its target building, the click synergy any building. */
 	public boolean isSynergyOffered(int idx)
 	{
 		if (idx == SYNERGY_CLICK)
 		{
-			for (int i = 1; i < UPGRADE_NAMES.length; i++)
-			{
-				if (upgradeCounts[i] > 0)
-				{
-					return true;
-				}
-			}
-			return false;
+			return IntStream.range(1, UPGRADE_NAMES.length).anyMatch(i -> upgradeCounts[i] > 0);
 		}
 		int target = SYNERGY_TARGETS[idx];
 		return isUpgradeUnlocked(target) && upgradeCounts[target] > 0;
@@ -580,37 +471,17 @@ public class RuneClickerGame
 
 	public boolean buySynergy(int idx)
 	{
-		if (synergyOwned[idx] || !isSynergyOffered(idx) || points < SYNERGY_COSTS[idx])
+		if (isSynergyOwned(idx) || !isSynergyOffered(idx) || !spend(SYNERGY_COSTS[idx]))
 		{
 			return false;
 		}
-		points -= SYNERGY_COSTS[idx];
-		synergyOwned[idx] = true;
+		synergyMask |= 1 << idx;
 		return true;
 	}
 
 	public int ownedSynergyCount()
 	{
-		int owned = 0;
-		for (boolean b : synergyOwned)
-		{
-			if (b)
-			{
-				owned++;
-			}
-		}
-		return owned;
-	}
-
-	/** Buys as many of an upgrade as the points allow. Returns how many were bought. */
-	public int buyMaxUpgrade(int idx)
-	{
-		int bought = 0;
-		while (buyUpgrade(idx, false) > 0)
-		{
-			bought++;
-		}
-		return bought;
+		return Integer.bitCount(synergyMask);
 	}
 
 	public boolean hasAllPouches()
@@ -626,22 +497,20 @@ public class RuneClickerGame
 
 	public boolean buyPouch()
 	{
-		if (hasAllPouches() || points < nextPouchCost())
+		if (hasAllPouches() || !spend(nextPouchCost()))
 		{
 			return false;
 		}
-		points -= nextPouchCost();
 		pouchLevel++;
 		return true;
 	}
 
 	public boolean buyDaeyalt()
 	{
-		if (daeyaltOwned || points < DAEYALT_COST)
+		if (daeyaltOwned || !spend(DAEYALT_COST))
 		{
 			return false;
 		}
-		points -= DAEYALT_COST;
 		daeyaltOwned = true;
 		return true;
 	}
@@ -673,17 +542,13 @@ public class RuneClickerGame
 		return nowMs < drainEndMs;
 	}
 
-	// ---- Golden runes ----
+	// ---- Golden and dark runes ----
 
-	/** Seconds until the next golden rune should appear (a fresh random roll each call). */
+	/** Seconds until the next golden or dark rune should appear (a fresh roll each call). */
 	public int nextGoldenWaitSeconds()
 	{
 		int wait = GOLDEN_MIN_WAIT_S + random.nextInt(GOLDEN_EXTRA_WAIT_S);
-		if (perkCounts[PERK_GOLDEN_MAGNET] > 0)
-		{
-			wait /= 2;
-		}
-		return wait;
+		return hasPerk(PERK_GOLDEN_MAGNET) ? wait / 2 : wait;
 	}
 
 	public void goldenAppeared()
@@ -691,21 +556,15 @@ public class RuneClickerGame
 		goldenSeen++;
 	}
 
-	/**
-	 * Catches a golden rune: 50/50 a points jackpot or a x7 frenzy.
-	 * Returns the jackpot gained, or 0 if a frenzy started instead.
-	 */
+	/** Catches a golden rune. Returns the jackpot gained, or 0 if a frenzy started instead. */
 	public double catchGolden(long nowMs)
 	{
 		goldenCaught++;
 		if (random.nextBoolean())
 		{
-			double jackpot = goldenJackpot(nowMs);
-			gainPoints(jackpot);
-			return jackpot;
+			return gainJackpot(1, nowMs);
 		}
-		frenzyEndMs = nowMs + FRENZY_SECONDS * 1000L;
-		frenzyMultiplier = FRENZY_MULTIPLIER;
+		startFrenzy(FRENZY_MULTIPLIER, FRENZY_SECONDS, nowMs);
 		return 0;
 	}
 
@@ -715,83 +574,66 @@ public class RuneClickerGame
 		return random.nextDouble() < DARK_CHANCE;
 	}
 
-	/**
-	 * Clicks a dark rune: 45% a jackpot twice a golden one, 15% a x15 wrath
-	 * frenzy for 15 s, 40% all income halved for 30 s. Not counted as a
-	 * golden rune.
-	 */
+	/** Clicks a dark rune. It doesn't count as a golden one. */
 	public DarkCatch catchDark(long nowMs)
 	{
 		double roll = random.nextDouble();
 		if (roll < DARK_JACKPOT_CHANCE)
 		{
-			double jackpot = goldenJackpot(nowMs) * DARK_JACKPOT_FACTOR;
-			gainPoints(jackpot);
-			return new DarkCatch(DarkOutcome.JACKPOT, jackpot);
+			return new DarkCatch(DarkOutcome.JACKPOT, gainJackpot(DARK_JACKPOT_FACTOR, nowMs));
 		}
 		if (roll < DARK_JACKPOT_CHANCE + DARK_WRATH_CHANCE)
 		{
-			frenzyEndMs = nowMs + WRATH_FRENZY_SECONDS * 1000L;
-			frenzyMultiplier = WRATH_FRENZY_MULTIPLIER;
+			startFrenzy(WRATH_FRENZY_MULTIPLIER, WRATH_FRENZY_SECONDS, nowMs);
 			return new DarkCatch(DarkOutcome.WRATH_FRENZY, 0);
 		}
 		drainEndMs = nowMs + DRAIN_SECONDS * 1000L;
 		return new DarkCatch(DarkOutcome.DRAIN, 0);
 	}
 
-	/** A golden jackpot: a solid chunk relative to your economy, at least 500. */
-	private double goldenJackpot(long nowMs)
+	/** A solid chunk relative to your economy, with a floor for the early game. */
+	private double gainJackpot(double factor, long nowMs)
 	{
-		double jackpot = Math.max(pointsPerClick(nowMs) * 50, pointsPerSecondExpected(nowMs) * 300);
-		return Math.max(jackpot, 500); // floor for early game
+		double jackpot = factor * Math.max(500,
+			Math.max(pointsPerClick(nowMs) * 50, pointsPerSecondExpected(nowMs) * 300));
+		gainPoints(jackpot);
+		return jackpot;
+	}
+
+	private void startFrenzy(int multiplier, int seconds, long nowMs)
+	{
+		frenzyMultiplier = multiplier;
+		frenzyEndMs = nowMs + seconds * 1000L;
 	}
 
 	// ---- Prestige and ascension ----
 
-	/**
-	 * Prestige cost is the real OSRS experience for the tier's level (see
-	 * {@link #PRESTIGE_LEVELS}), times 3^tier, times a per-ascension factor.
-	 */
 	public double prestigeCost()
 	{
 		return prestigeCost(tier, ascensions);
 	}
 
-	/** The prestige cost at any tier and ascension count. */
 	public static double prestigeCost(int tier, int ascensions)
 	{
 		return Math.floor(xpForLevel(PRESTIGE_LEVELS[tier]) * Math.pow(PRESTIGE_TIER_FACTOR, tier)
 			* Math.pow(ASCENSION_COST_FACTOR, ascensions));
 	}
 
-	/** What the next prestige after this one will cost (for ascension: Air's cost in the next run). */
+	/** What the prestige after the next one will cost. */
 	public double prestigeCostAfterNext()
 	{
 		return isAscensionNext() ? prestigeCost(0, ascensions + 1) : prestigeCost(tier + 1, ascensions);
 	}
 
-	/** The building that first appears in the shop at this rune tier, or -1. */
-	public static int upgradeUnlockingAt(int tier)
-	{
-		for (int i = 0; i < UPGRADE_NAMES.length; i++)
-		{
-			if (UPGRADE_UNLOCK_TIERS[i] == tier && tier > 0)
-			{
-				return i;
-			}
-		}
-		return -1;
-	}
-
 	/** Total OSRS experience required to reach the given level. */
 	public static double xpForLevel(int level)
 	{
-		double points = 0;
+		double xp = 0;
 		for (int lvl = 1; lvl < level; lvl++)
 		{
-			points += Math.floor(lvl + 300 * Math.pow(2, lvl / 7.0));
+			xp += Math.floor(lvl + 300 * Math.pow(2, lvl / 7.0));
 		}
-		return Math.floor(points / 4);
+		return Math.floor(xp / 4);
 	}
 
 	/** True at Wrath, where the next prestige is an ascension instead. */
@@ -806,10 +648,9 @@ public class RuneClickerGame
 	}
 
 	/**
-	 * Resets points and upgrades and moves up one rune tier — or, at Wrath,
-	 * ascends: back to Air with one more Runespan point. Returns false (and
-	 * changes nothing) if the cost isn't met. Building income x1.5 and click
-	 * income x1.25 per tier.
+	 * Resets points and the shop and moves up one rune tier, or at Wrath ascends:
+	 * back to Air with one more Runespan point. Returns false (and changes
+	 * nothing) if the cost isn't met.
 	 */
 	public boolean prestige()
 	{
@@ -818,68 +659,47 @@ public class RuneClickerGame
 			return false;
 		}
 		boolean ascend = isAscensionNext();
-		boolean keepPouches = perkCounts[PERK_POUCH_KEEPER] > 0;
-
 		points = 0;
 		Arrays.fill(upgradeCounts, 0);
-		Arrays.fill(synergyOwned, false);
-		buildingUpgradeMask = perkCounts[PERK_GUILD_RECORDS] > 0 && !ascend ? guildRecordsMask() : 0;
-		if (!keepPouches || ascend)
+		if (hasPerk(PERK_HEAD_START))
+		{
+			Arrays.fill(upgradeCounts, 1, HEAD_START_BUILDINGS + 1, HEAD_START_COUNT);
+		}
+		synergyMask = 0;
+		long kept = 0;
+		for (int b = 1; b < UPGRADE_NAMES.length && !ascend && hasPerk(PERK_GUILD_RECORDS); b++)
+		{
+			kept |= buildingUpgradeBit(b, GUILD_RECORDS_UPGRADES) - buildingUpgradeBit(b, 0);
+		}
+		buildingUpgradeMask &= kept;
+		if (ascend || !hasPerk(PERK_POUCH_KEEPER))
 		{
 			pouchLevel = 0;
 		}
 		daeyaltOwned = false;
+		endBoosts();
+		totalPrestiges++;
+		tier = ascend ? 0 : tier + 1;
+		ascensions += ascend ? 1 : 0;
+		return true;
+	}
+
+	private void endBoosts()
+	{
 		daeyaltBoostEndMs = 0;
 		daeyaltCooldownEndMs = 0;
 		frenzyEndMs = 0;
 		drainEndMs = 0;
-		totalPrestiges++;
-		if (ascend)
-		{
-			tier = 0;
-			ascensions++;
-		}
-		else
-		{
-			tier++;
-		}
-		if (perkCounts[PERK_HEAD_START] > 0)
-		{
-			for (int b = 1; b <= HEAD_START_BUILDINGS; b++)
-			{
-				upgradeCounts[b] = HEAD_START_COUNT;
-			}
-		}
-		return true;
-	}
-
-	/** The owned building upgrades that Guild records keeps: each building's first two. */
-	private long guildRecordsMask()
-	{
-		long keep = 0;
-		for (int b = 1; b < UPGRADE_NAMES.length; b++)
-		{
-			for (int k = 0; k < GUILD_RECORDS_UPGRADES; k++)
-			{
-				keep |= 1L << buildingUpgradeBit(b, k);
-			}
-		}
-		return buildingUpgradeMask & keep;
 	}
 
 	public int unspentRunespanPoints()
 	{
-		int spent = 0;
-		for (int c : perkCounts)
-		{
-			spent += c;
-		}
-		return ascensions - spent;
+		return ascensions - Arrays.stream(perkCounts).sum();
 	}
 
 	public boolean isPerkMaxed(int idx)
 	{
-		return !PERK_REPEATABLE[idx] && perkCounts[idx] > 0;
+		return !PERK_REPEATABLE[idx] && hasPerk(idx);
 	}
 
 	public boolean buyPerk(int idx)
@@ -900,81 +720,29 @@ public class RuneClickerGame
 		return lifetimePoints > 0 || tier > 0 || totalClicks > 0;
 	}
 
-	/** Back to a brand-new game. */
-	public void reset()
+	/** Back to a new game, with some points if an old cookie-clicker count is migrated. */
+	public void reset(double startingPoints)
 	{
-		tier = 0;
-		points = 0;
-		ascensions = 0;
-		pouchLevel = 0;
-		daeyaltOwned = false;
-		lifetimePoints = 0;
-		totalClicks = 0;
-		totalPrestiges = 0;
-		goldenSeen = 0;
-		goldenCaught = 0;
-		critCount = 0;
-		daeyaltBoostEndMs = 0;
-		daeyaltCooldownEndMs = 0;
-		frenzyEndMs = 0;
-		drainEndMs = 0;
-		Arrays.fill(upgradeCounts, 0);
-		Arrays.fill(perkCounts, 0);
-		Arrays.fill(synergyOwned, false);
-		buildingUpgradeMask = 0;
-	}
-
-	/** An independent copy of the whole state, for trying out purchases (used by the simulation). */
-	RuneClickerGame copy()
-	{
-		RuneClickerGame c = new RuneClickerGame(random);
-		c.load(serialize());
-		c.daeyaltBoostEndMs = daeyaltBoostEndMs;
-		c.daeyaltCooldownEndMs = daeyaltCooldownEndMs;
-		c.frenzyEndMs = frenzyEndMs;
-		c.frenzyMultiplier = frenzyMultiplier;
-		c.drainEndMs = drainEndMs;
-		c.achievementBonusCount = achievementBonusCount;
-		return c;
-	}
-
-	/** A new game that starts with some points (the old cookie-clicker migration). */
-	public void resetWithStartingPoints(double startingPoints)
-	{
-		reset();
-		points = startingPoints;
-		lifetimePoints = startingPoints;
+		// The shortest valid save: version 1, where everything else gets its default
+		load("1|0|" + startingPoints + "|0|0|0|0");
+		endBoosts();
 	}
 
 	/** The whole persisted state as one pipe-delimited string, version first. */
 	public String serialize()
 	{
 		return STATE_VERSION + "|" + tier + "|" + points + "|" + ascensions
-			+ "|" + pouchLevel + "|" + (daeyaltOwned ? "1" : "0") + "|" + joinCounts(upgradeCounts)
+			+ "|" + pouchLevel + "|" + (daeyaltOwned ? "1" : "0") + "|" + Ints.join(",", upgradeCounts)
 			+ "|" + lifetimePoints + "|" + totalClicks + "|" + totalPrestiges
-			+ "|0|" + joinCounts(perkCounts) // field 10 is unused (was milestones), kept for the save layout
+			+ "|0|" + Ints.join(",", perkCounts) // field 10 is unused (was milestones), kept for the save layout
 			+ "|" + goldenSeen + "|" + goldenCaught + "|" + critCount
-			+ "|" + synergyMask() + "|" + buildingUpgradeMask;
-	}
-
-	/** Owned synergies as a number: bit s is set when synergy s is owned. */
-	private int synergyMask()
-	{
-		int mask = 0;
-		for (int s = 0; s < synergyOwned.length; s++)
-		{
-			if (synergyOwned[s])
-			{
-				mask |= 1 << s;
-			}
-		}
-		return mask;
+			+ "|" + synergyMask + "|" + buildingUpgradeMask;
 	}
 
 	/**
-	 * Loads a string produced by {@link #serialize()}, including ones written
-	 * by older versions (fields they lack get defaults). If the string is
-	 * corrupt the game is reset to new and false is returned.
+	 * Loads a string from {@link #serialize()}, including ones written by older
+	 * versions (fields they lack get defaults). If it is corrupt the game is
+	 * reset to new and false is returned.
 	 */
 	public boolean load(String stored)
 	{
@@ -988,60 +756,43 @@ public class RuneClickerGame
 			pouchLevel = Integer.parseInt(parts[4]);
 			daeyaltOwned = "1".equals(parts[5]);
 			parseCounts(parts[6], upgradeCounts);
-
+			lifetimePoints = version >= 2 ? Double.parseDouble(parts[7]) : points;
+			totalClicks = version >= 2 ? Long.parseLong(parts[8]) : 0;
+			totalPrestiges = version >= 2 ? Integer.parseInt(parts[9]) : tier + ascensions;
 			if (version >= 2)
 			{
-				lifetimePoints = Double.parseDouble(parts[7]);
-				totalClicks = Long.parseLong(parts[8]);
-				totalPrestiges = Integer.parseInt(parts[9]);
 				Long.parseLong(parts[10]); // unused since v6; still checked so a corrupt save is caught
-				parseCounts(parts[11], perkCounts);
 			}
-			else
-			{
-				// v1 predates lifetime/milestone/perk tracking
-				lifetimePoints = points;
-				totalClicks = 0;
-				totalPrestiges = tier + ascensions;
-				Arrays.fill(perkCounts, 0);
-			}
+			parseCounts(version >= 2 ? parts[11] : "0", perkCounts);
 			goldenSeen = version >= 3 ? Long.parseLong(parts[12]) : 0;
 			goldenCaught = version >= 3 ? Long.parseLong(parts[13]) : 0;
 			critCount = version >= 4 ? Long.parseLong(parts[14]) : 0;
-			// v5 added synergies; older saves own none
-			int synergies = version >= 5 ? Integer.parseInt(parts[15]) : 0;
-			for (int s = 0; s < synergyOwned.length; s++)
-			{
-				synergyOwned[s] = (synergies & (1 << s)) != 0;
-			}
-			if (version >= 6)
-			{
-				buildingUpgradeMask = Long.parseLong(parts[16]);
-			}
-			else
-			{
-				// v6 replaced the free doublings at 10 / 25 / 50 / 100 owned with
-				// building upgrades bought at 10 / 25 / 50 / 100 (and 1). Grant
-				// the ones an older save had earned, so its income doesn't drop.
-				buildingUpgradeMask = 0;
-				for (int b = 1; b < UPGRADE_NAMES.length; b++)
-				{
-					for (int k = 1; k < BUILDING_UPGRADES_PER_BUILDING; k++)
-					{
-						if (upgradeCounts[b] >= BUILDING_UPGRADE_COUNTS[k])
-						{
-							buildingUpgradeMask |= 1L << buildingUpgradeBit(b, k);
-						}
-					}
-				}
-			}
+			synergyMask = version >= 5 ? Integer.parseInt(parts[15]) & (1 << SYNERGY_NAMES.length) - 1 : 0;
+			buildingUpgradeMask = version >= 6 ? Long.parseLong(parts[16]) : earnedMilestones();
 			return true;
 		}
 		catch (RuntimeException e)
 		{
-			reset();
+			reset(0);
 			return false;
 		}
+	}
+
+	/**
+	 * Before v6 buildings doubled for free at 10 / 25 / 50 / 100 owned. Grants
+	 * the matching building upgrades, so an older save's income doesn't drop.
+	 */
+	private long earnedMilestones()
+	{
+		long mask = 0;
+		for (int b = 1; b < UPGRADE_NAMES.length; b++)
+		{
+			for (int k = 1; k < BUILDING_UPGRADES_PER_BUILDING; k++)
+			{
+				mask |= upgradeCounts[b] >= BUILDING_UPGRADE_COUNTS[k] ? buildingUpgradeBit(b, k) : 0;
+			}
+		}
+		return mask;
 	}
 
 	private static void parseCounts(String csv, int[] target)
@@ -1051,19 +802,5 @@ public class RuneClickerGame
 		{
 			target[i] = i < counts.length ? Integer.parseInt(counts[i]) : 0;
 		}
-	}
-
-	private static String joinCounts(int[] counts)
-	{
-		StringBuilder sb = new StringBuilder();
-		for (int i = 0; i < counts.length; i++)
-		{
-			if (i > 0)
-			{
-				sb.append(',');
-			}
-			sb.append(counts[i]);
-		}
-		return sb.toString();
 	}
 }

@@ -1,19 +1,16 @@
 package com.skedpojkar.multiplayer;
 
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.Value;
 
 /**
  * The party's Runeclicker standings: the latest score each party member sent,
  * ranked by lifetime points. Scores nobody has refreshed for a while (that
  * member logged out, left, or turned sharing off) drop off the board.
- *
- * No RuneLite or Swing in here, so it can be unit-tested; time is passed in.
- * Not thread-safe: the caller holds a lock.
  */
 public final class ClickerLeaderboard
 {
@@ -34,39 +31,32 @@ public final class ClickerLeaderboard
 	private final Map<Long, Score> scores = new HashMap<>();
 
 	/** Records a member's latest score, replacing any older one. */
-	public void update(long memberId, double lifetimePoints, int tier, int ascensions, long nowMs)
+	public synchronized void update(long memberId, double lifetimePoints, int tier, int ascensions, long nowMs)
 	{
-		if (Double.isNaN(lifetimePoints) || lifetimePoints < 0)
+		if (lifetimePoints >= 0) // false for NaN too
 		{
-			return;
+			scores.put(memberId, new Score(memberId, lifetimePoints, tier, ascensions, nowMs));
 		}
-		scores.put(memberId, new Score(memberId, lifetimePoints, tier, ascensions, nowMs));
 	}
 
-	public void remove(long memberId)
+	public synchronized void remove(long memberId)
 	{
 		scores.remove(memberId);
 	}
 
-	public void clear()
+	public synchronized void clear()
 	{
 		scores.clear();
 	}
 
 	/** Current scores, best first. Ties keep a stable order by member id. */
-	public List<Score> ranking(long nowMs)
+	public synchronized List<Score> ranking(long nowMs)
 	{
-		List<Score> current = new ArrayList<>();
-		for (Score score : scores.values())
-		{
-			if (nowMs - score.getReceivedAtMs() <= STALE_AFTER_MS)
-			{
-				current.add(score);
-			}
-		}
-		current.sort(Comparator.comparingDouble(Score::getLifetimePoints).reversed()
-			.thenComparingLong(Score::getMemberId));
-		return current;
+		return scores.values().stream()
+			.filter(score -> nowMs - score.getReceivedAtMs() <= STALE_AFTER_MS)
+			.sorted(Comparator.comparingDouble(Score::getLifetimePoints).reversed()
+				.thenComparingLong(Score::getMemberId))
+			.collect(Collectors.toList());
 	}
 
 	/** Whether this member is first on a board of at least two current players. */
